@@ -49,8 +49,8 @@ export type BotDependencies = {
     /** The username of the account the app posts as. */
     botUsername(): Promise<string>;
     /**
-     * Marks an event as being handled, resolving to `false` if it already was: Reddit may
-     * deliver the same event more than once, and the bot must not answer twice.
+     * Marks a post or comment as being handled, resolving to `false` if it already was: Reddit
+     * may deliver the same one more than once, and the bot must not answer twice.
      */
     claim(key: string): Promise<boolean>;
 };
@@ -90,7 +90,11 @@ export async function handlePost(event: OnPostCreateRequest, bot: BotDependencie
     }
 }
 
-export async function handleComment(event: OnCommentCreateRequest, bot: BotDependencies): Promise<void> {
+/**
+ * Answers a comment. Comments reach the bot from the communities that installed it and, when
+ * they mention it, from anywhere on Reddit: a comment may come both ways.
+ */
+export async function handleComment(event: Pick<OnCommentCreateRequest, 'comment' | 'author'>, bot: BotDependencies): Promise<void> {
     const { comment, author } = event;
     if (!comment || !author || !isId(comment.id, 't1_')) {
         return;
@@ -148,7 +152,7 @@ export async function postDailyCombo(subredditName: string, bot: BotDependencies
         console.error('Failed to fetch combo of the day', error);
         return;
     }
-    if (!await bot.claim(`daily:${now.toISOString().slice(0, 10)}`)) {
+    if (!await bot.claim(`daily:${subredditName.toLowerCase()}:${now.toISOString().slice(0, 10)}`)) {
         return;
     }
     try {

@@ -19,7 +19,8 @@
     },
     "triggers": {
         "onPostCreate": "/internal/triggers/post-create",
-        "onCommentCreate": "/internal/triggers/comment-create"
+        "onCommentCreate": "/internal/triggers/comment-create",
+        "onMentionInCommentCreate": "/internal/triggers/mention-in-comment-create"
     },
     "scheduler": {
         "tasks": {

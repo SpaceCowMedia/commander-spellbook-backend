@@ -15,7 +15,7 @@ This app is the Reddit Developer Platform version of the existing Commander Spel
   so `{{"Dramatic Reversal" "Isochron Scepter"}}` works too. Several searches in the same text
   get one reply.
 - **Combo search anywhere on Reddit.** In a community that has not installed the app, mention it
-  in a comment together with the search: `u/spellbookbot {{Thassa's Oracle}}`. A mention without
+  in a comment together with the search: `u/SpellbookBot {{Thassa's Oracle}}`. A mention without
   a search in curly braces gets no reply.
 - **Small talk.** A "thanks" or "good bot" in reply to the app gets a short answer.
 - **Combo of the Day** *(off by default)*. Once a day, the app posts a link to the featured combo
@@ -68,6 +68,9 @@ npm run check   # type check
 npm test
 npm run build   # bundles the server into dist/server/index.cjs
 ```
+
+The steps left to bring the app live, and what we learned about Devvit along the way, are in
+[Moving the Reddit bot to the Developer Platform](../../docs/reddit-devvit-migration.md).
 
 To try the app on Reddit, log in with `npx devvit login`, then run `npx devvit playtest <subreddit>`
 with a test subreddit you moderate: it installs the app there and reloads it on every change.

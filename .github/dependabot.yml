@@ -115,7 +115,9 @@ updates:
   - package-ecosystem: npm
     labels:
       - dependencies
-    directory: /client/typescript/
+    directories:
+      - /client/typescript/
+      - /bot/reddit-devvit/
     schedule:
       interval: weekly
     cooldown:

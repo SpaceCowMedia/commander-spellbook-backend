@@ -20,18 +20,30 @@ const bot: BotDependencies = {
         return botUsername;
     },
     async claim(key) {
-        const claims = await redis.incrBy(`claim:${key}`, 1);
-        if (claims > 1) {
-            return false;
+        // A comment that mentions the bot in a community that installed it reaches two
+        // installations, which share only the global storage.
+        try {
+            return await claimIn(redis.global, key);
+        } catch (error) {
+            console.warn('Global storage is not available, repeated answers are only prevented per community', error);
+            return await claimIn(redis, key);
         }
-        await redis.expire(`claim:${key}`, CLAIM_SECONDS);
-        return true;
     },
 };
+
+async function claimIn(storage: Pick<typeof redis, 'incrBy' | 'expire'>, key: string): Promise<boolean> {
+    const claims = await storage.incrBy(`claim:${key}`, 1);
+    if (claims > 1) {
+        return false;
+    }
+    await storage.expire(`claim:${key}`, CLAIM_SECONDS);
+    return true;
+}
 
 const routes: Record<string, (body: any) => Promise<void>> = {
     '/internal/triggers/post-create': event => handlePost(event, bot),
     '/internal/triggers/comment-create': event => handleComment(event, bot),
+    '/internal/triggers/mention-in-comment-create': event => handleComment(event, bot),
     '/internal/scheduler/daily-combo': async () => {
         if (await settings.get<boolean>('dailyCombo')) {
             await postDailyCombo(context.subredditName, bot);

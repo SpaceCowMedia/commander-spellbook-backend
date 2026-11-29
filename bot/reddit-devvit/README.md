@@ -14,6 +14,9 @@ This app is the Reddit Developer Platform version of the existing Commander Spel
   to all the results. A search uses the same syntax as the search bar of commanderspellbook.com,
   so `{{"Dramatic Reversal" "Isochron Scepter"}}` works too. Several searches in the same text
   get one reply.
+- **Combo search anywhere on Reddit.** In a community that has not installed the app, mention it
+  in a comment together with the search: `u/spellbookbot {{Thassa's Oracle}}`. A mention without
+  a search in curly braces gets no reply.
 - **Small talk.** A "thanks" or "good bot" in reply to the app gets a short answer.
 - **Combo of the Day** *(off by default)*. Once a day, the app posts a link to the featured combo
   of commanderspellbook.com and comments it with the combo's cards and results.
@@ -69,6 +72,12 @@ npm run build   # bundles the server into dist/server/index.cjs
 To try the app on Reddit, log in with `npx devvit login`, then run `npx devvit playtest <subreddit>`
 with a test subreddit you moderate: it installs the app there and reloads it on every change.
 `npx devvit upload` and `npx devvit publish` release it.
+
+Answering mentions outside the communities that installed the app relies on the
+`onMentionInCommentCreate` trigger, which Reddit grants on request: see
+[App Mention Triggers](https://developers.reddit.com/docs/capabilities/server/global-triggers).
+Once a version with it is approved, install that version to the app's profile from the app's
+settings page.
 
 Until the Python bot in `bot/reddit/` is retired, the two must behave the same: port any change
 to the replies to both.

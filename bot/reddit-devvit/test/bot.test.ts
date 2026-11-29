@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DAILY_COMBO_TITLE, GOOD_BOT_RESPONSES, handleComment, handlePost, postDailyCombo, THANKS_RESPONSES } from '../src/bot.ts';
-import { BOT_USERNAME, commentEvent, fakeBot, paginatedSample, postEvent, variantSample, WEBSITE_URL } from './fakes.ts';
+import { BOT_USERNAME, commentEvent, fakeBot, mentionEvent, paginatedSample, postEvent, variantSample, WEBSITE_URL } from './fakes.ts';
 
 test('comments are answered, the bot\'s own are not', async () => {
     const { backend, reddit, bot } = fakeBot();
@@ -29,6 +29,26 @@ test('an event delivered twice is answered once', async () => {
     backend.respond('/variants/', paginatedSample([]));
     await handleComment(commentEvent('{{A}}'), bot);
     await handleComment(commentEvent('{{A}}'), bot);
+    assert.equal(reddit.comments.length, 1);
+});
+
+test('mentions are answered like any other comment', async () => {
+    const { backend, reddit, bot } = fakeBot();
+    backend.respond('/variants/', paginatedSample([]));
+    reddit.existing.set('t1_answer', { authorName: BOT_USERNAME, body: 'Found 2 results' });
+    await handleComment(mentionEvent(`u/${BOT_USERNAME} {{A}}`, { id: 't1_a' }), bot);
+    await handleComment(mentionEvent(`thanks u/${BOT_USERNAME}`, { id: 't1_b', parentId: 't1_answer' }), bot);
+    await handleComment(mentionEvent(`Have you tried u/${BOT_USERNAME}?`, { id: 't1_c' }), bot);
+    assert.deepEqual(reddit.comments.map(comment => comment.id), ['t1_a', 't1_b']);
+    assert.ok(reddit.comments[0]!.text.includes('No results found for [`A`]'));
+    assert.ok(THANKS_RESPONSES.includes(reddit.comments[1]!.text));
+});
+
+test('a mention in a community with the app installed is answered once', async () => {
+    const { backend, reddit, bot } = fakeBot();
+    backend.respond('/variants/', paginatedSample([]));
+    await handleComment(commentEvent(`u/${BOT_USERNAME} {{A}}`), bot);
+    await handleComment(mentionEvent(`u/${BOT_USERNAME} {{A}}`), bot);
     assert.equal(reddit.comments.length, 1);
 });
 
@@ -90,6 +110,8 @@ test('daily combo is posted once a day', async () => {
     assert.ok(reddit.comments[0]!.text.includes('### Results\n\n* Win\n'));
     await postDailyCombo('CommanderSpellbook', bot, new Date('2026-11-30T16:05:00Z'));
     assert.equal(reddit.posts.length, 2);
+    await postDailyCombo('AnotherCommunity', bot, today);
+    assert.equal(reddit.posts.length, 3);
 });
 
 test('daily combo is skipped when the backend fails', async () => {

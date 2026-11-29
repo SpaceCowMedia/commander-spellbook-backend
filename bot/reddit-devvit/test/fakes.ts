@@ -1,4 +1,4 @@
-import type { OnCommentCreateRequest, OnPostCreateRequest } from '@devvit/web/shared';
+import type { OnCommentCreateRequest, OnMentionInCommentCreateRequest, OnPostCreateRequest } from '@devvit/web/shared';
 import type { BotDependencies, Reddit } from '../src/bot.ts';
 import { Spellbook } from '../src/spellbook.ts';
 
@@ -105,4 +105,8 @@ export function commentEvent(body: string, { id = 't1_comment', parentId = 't3_p
 
 export function postEvent(title: string, selftext: string, { id = 't3_post', author = 'someone' } = {}) {
     return { type: 'PostCreate', post: { id, title, selftext }, author: { name: author } } as OnPostCreateRequest;
+}
+
+export function mentionEvent(body: string, options: Parameters<typeof commentEvent>[1] = {}) {
+    return { ...commentEvent(body, options), type: 'MentionInCommentCreate', mentions: {} } as OnMentionInCommentCreateRequest;
 }

@@ -252,6 +252,7 @@ jobs:
       - client-typescript
       - bot-discord
       - bot-reddit
+      - bot-reddit-devvit
       - bot-telegram
     if: needs.build.outputs.should-release == 'true'
     concurrency: release

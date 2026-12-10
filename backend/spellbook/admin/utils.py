@@ -1,7 +1,9 @@
 import json
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable
+from itertools import islice
+from typing import Any, Callable, Iterable, Sequence
 from datetime import datetime
+from django.db import router
 from django.db.models import Model, TextField, DateTimeField, Count, Q, When, Case, Max
 from django.contrib import admin, messages
 from django.db.models.query import QuerySet
@@ -9,21 +11,22 @@ from django.http import HttpRequest
 from django.http.response import HttpResponse
 from django.forms import BoundField, ModelForm
 from django.shortcuts import redirect
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.utils.formats import localize
 from django.core.validators import EMPTY_VALUES
 from django.forms import JSONField as JSONFormField, Media, Textarea
 from django.contrib.admin import ActionLocation, ModelAdmin, action
-from django.contrib.admin.utils import lookup_spawns_duplicates, model_format_dict
+from django.contrib.admin.utils import NestedObjects, display_for_value, lookup_spawns_duplicates, model_format_dict, quote
 from django.utils.text import capfirst
 from django.contrib.admin.widgets import AutocompleteSelect
-from django.contrib.admin.options import IS_POPUP_VAR, TO_FIELD_VAR
+from django.contrib.admin.options import EMPTY_VALUE_STRING, IS_POPUP_VAR, TO_FIELD_VAR
 from django.contrib.admin.views.main import ORDER_VAR, ChangeList
 from django.template.loader import render_to_string
 from django.utils.safestring import SafeText
 from constants import SORTED_COLORS
+from common.itertools_utils import roundrobin
 from adminsortable2.admin import SortableAdminBase
 from spellbook.variants.variants_generator import DEFAULT_CARD_LIMIT
 from spellbook.models import FeatureAttribute, FeatureOfCardAttribute
@@ -245,9 +248,64 @@ def object_tool(*, shown_for: Callable[[Any], bool] | None = None, input_name: s
     return decorator
 
 
+type NestedLabels = list[str | NestedLabels]
+type NestedDeletedObjects = list[tuple[type[Model], str] | NestedDeletedObjects]
+
+
+@dataclass
+class DeletedObject:
+    model: type[Model]
+    label: str
+    groups: dict[type[Model], list[DeletedObject]]
+    shown: bool = False
+
+
+def deleted_objects_from_nested_list(nested: NestedDeletedObjects) -> list[DeletedObject]:
+    objects: list[DeletedObject] = []
+    for entry in nested:
+        if isinstance(entry, list):
+            for child in deleted_objects_from_nested_list(entry):
+                objects[-1].groups.setdefault(child.model, []).append(child)
+        else:
+            objects.append(DeletedObject(*entry, groups={}))
+    return objects
+
+
+def nested_list_from_deleted_objects(objects: list[DeletedObject]) -> NestedLabels:
+    nested: NestedLabels = []
+    for obj in objects:
+        nested.append(obj.label)
+        children: NestedLabels = []
+        for model, group in obj.groups.items():
+            shown = [child for child in group if child.shown]
+            children.extend(nested_list_from_deleted_objects(shown))
+            if hidden := len(group) - len(shown):
+                children.append(f'…and {hidden} more {model._meta.verbose_name if hidden == 1 else model._meta.verbose_name_plural}.')
+        if children:
+            nested.append(children)
+    return nested
+
+
+def limit_nested_list(nested: NestedDeletedObjects, limit: int | None) -> NestedLabels:
+    '''Turns a nested list of (model, label) pairs into a nested list of labels showing at most limit of them,
+    but always every top-level one: the deeper ones are spent level by level, shared evenly among the parents
+    and then among the models of their children, and each model says how many of its objects it leaves out.'''
+    objects = deleted_objects_from_nested_list(nested)
+    level = objects
+    budget = None if limit is None else limit - len(objects)
+    while level and (budget is None or budget > 0):
+        level = list(islice(roundrobin(*(roundrobin(*obj.groups.values()) for obj in level)), budget))
+        for obj in level:
+            obj.shown = True
+        if budget is not None:
+            budget -= len(level)
+    return nested_list_from_deleted_objects(objects)
+
+
 class SpellbookModelAdmin(LocalDatetimeAdminMixin, SortableAdminBase, ModelAdmin):
     form = SpellbookAdminForm
-    delete_confirmation_max_display = 100
+    delete_confirmation_max_display = None
+    delete_confirmation_max_objects = 100
     search_help_text = 'Type text to search for, using spaces to separate multiple terms.' \
         ' Wrap terms in quotes to search for exact phrases.' \
         ' Use " + " instead of space to require multiple terms to be present on different related objects.' \
@@ -350,6 +408,34 @@ class SpellbookModelAdmin(LocalDatetimeAdminMixin, SortableAdminBase, ModelAdmin
             for action in self.get_actions(request, action_location=ActionLocation.CHANGE_FORM).values()
             if action is not None and getattr(action.func, 'shown_for', lambda _: True)(obj)
         ]
+
+    def get_deleted_objects(self, objs: Sequence[Model] | QuerySet[Model], request: HttpRequest) -> tuple[NestedLabels, dict[str, int], set[str], list[str]]:  # type: ignore[override]
+        objs = list(objs)
+        if not objs:
+            return [], {}, set(), []
+        collector = NestedObjects(using=router.db_for_write(type(objs[0])), origin=objs)
+        collector.collect(objs)
+        perms_needed: set[str] = set()
+
+        def format_callback(obj: Model) -> tuple[type[Model], str]:
+            model = type(obj)
+            opts = obj._meta
+            label = f'{capfirst(opts.verbose_name)}: {obj}'
+            if self.admin_site.is_registered(model):
+                if not self.admin_site.get_model_admin(model).has_delete_permission(request, obj):
+                    perms_needed.add(str(opts.verbose_name))
+                try:
+                    url = reverse(f'{self.admin_site.name}:{opts.app_label}_{opts.model_name}_change', args=(quote(obj.pk),))
+                except NoReverseMatch:
+                    pass
+                else:
+                    label = format_html('{}: <a href="{}">{}</a>', capfirst(opts.verbose_name), url, display_for_value(str(obj), EMPTY_VALUE_STRING))
+            return model, label
+
+        to_delete = limit_nested_list(collector.nested(format_callback), self.delete_confirmation_max_objects)
+        protected = [format_callback(obj)[1] for obj in collector.protected]
+        model_count = {str(next(iter(instances))._meta.verbose_name_plural): len(instances) for instances in collector.model_objs.values()}
+        return to_delete, model_count, perms_needed, protected
 
     def render_change_form(self, request, context, add=False, change=False, form_url='', obj=None):
         context['object_tools'] = self.get_object_tools(request, obj) if change and obj is not None else []

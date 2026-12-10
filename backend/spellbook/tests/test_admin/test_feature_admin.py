@@ -230,11 +230,11 @@ class FeatureAdminTests(SpellbookTestCaseWithSeeding):
         for i in range(3):
             combo = Combo.objects.create(status=Combo.Status.UTILITY, description=f'Combo {i}')
             FeatureNeededInCombo.objects.create(combo=combo, feature=source, order=1, zone_locations=ZoneLocation.BATTLEFIELD)
-        with patch.object(FeatureAdmin, 'delete_confirmation_max_display', 2):
+        with patch.object(FeatureAdmin, 'delete_confirmation_max_objects', 2):
             response = self.client.get(f'/admin/spellbook/feature/{source.id}/delete/?merge_into={target.id}')
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Are you sure you want to merge')
-        self.assertContains(response, '…and 2 more objects.')
+        self.assertContains(response, '…and 2 more feature needed in combos.')
 
     def test_merge_from_admin_deletes_the_merged_feature(self):
         self.client.force_login(self.admin)

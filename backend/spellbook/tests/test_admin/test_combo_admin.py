@@ -2,11 +2,13 @@ import json
 import re
 from collections import defaultdict
 from html import unescape
+from unittest.mock import patch
 from django.contrib.auth.models import Permission, User
 from django.contrib.messages import get_messages
 from django.urls import reverse
+from django.utils.html import escape
 from django.db.models import Count
-from spellbook.admin.combo_admin import ALL_ZONE_LOCATIONS
+from spellbook.admin.combo_admin import ALL_ZONE_LOCATIONS, ComboAdmin
 from spellbook.models import Card, CardInCombo, CardUsedInVariantSuggestion, Combo, Explanation, FeatureAttribute, FeatureProducedInCombo, FeatureProducedInVariantSuggestion, Variant, VariantSuggestion, ZoneLocation, recompute_all_counts
 from spellbook.models.references import format_alias_reference, format_line_reference
 from spellbook.admin.ingredient_admin import AttributesForm
@@ -851,3 +853,30 @@ class ComboAdminGenerateVariantsTests(ComboAdminTestCase):
         self.assertRedirects(response, reverse('admin:spellbook_combo_change', args=[self.b7_id]), fetch_redirect_response=False)
         self.assertFalse(Variant.objects.exists())
         self.assertIn(f'Skipped combo {self.b7_id}: only generator combos generate variants.', self.messages_of(response))
+
+
+class ComboAdminDeleteConfirmationTests(ComboAdminTestCase):
+    def test_lists_every_selected_combo_with_its_related_objects_grouped_by_model(self):
+        self.generate_variants()
+        combo_ids = [self.b2_id, self.b3_id, self.b6_id]
+        with patch.object(ComboAdmin, 'delete_confirmation_max_objects', len(combo_ids)):
+            response = self.client.post(reverse('admin:spellbook_combo_changelist'), {'action': 'delete_selected', '_selected_action': combo_ids})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Are you sure you want to delete the selected combos?')
+        for combo_id in combo_ids:
+            self.assertContains(response, reverse('admin:spellbook_combo_change', args=[combo_id]))
+        combos_with_cards = CardInCombo.objects.filter(combo_id__in=combo_ids).values('combo').distinct().count()
+        self.assertContains(response, 'more card in combo', count=combos_with_cards)
+        self.assertContains(response, 'more variant includes combo')
+        self.assertNotContains(response, 'more objects.')
+        self.assertEqual(Combo.objects.filter(id__in=combo_ids).count(), len(combo_ids))
+
+    def test_shows_some_related_objects_of_every_combo_within_the_limit(self):
+        self.generate_variants()
+        combo_ids = list(CardInCombo.objects.order_by('combo_id').values_list('combo_id', flat=True).distinct()[:3])
+        self.assertEqual(len(combo_ids), 3)
+        with patch.object(ComboAdmin, 'delete_confirmation_max_objects', 10):
+            response = self.client.post(reverse('admin:spellbook_combo_changelist'), {'action': 'delete_selected', '_selected_action': combo_ids})
+        content = response.content.decode()
+        for combo_id in combo_ids:
+            self.assertTrue(any(escape(f'Card in combo: {card}') in content for card in CardInCombo.objects.filter(combo_id=combo_id)))

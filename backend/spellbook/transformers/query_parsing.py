@@ -40,7 +40,7 @@ def compare(left: Any, operator: str, right: Any) -> Q:
     raise ValidationError(f'Operator {operator} is not supported for a comparison.')
 
 
-def parse_query(parser: Lark, query_string: str) -> Any:
+def parse_query(parser: Lark, query_string: str, max_leaves: int | None = MAX_QUERY_PARAMETERS) -> Any:
     '''Parses a search query with a parser whose transformer builds a tree that counts its own
     `leaves`, reporting anything that makes the query unusable as a ValidationError.'''
     query_string = query_string.strip()
@@ -48,7 +48,7 @@ def parse_query(parser: Lark, query_string: str) -> Any:
         raise ValidationError('Search query is too long.')
     try:
         query = parser.parse(query_string)
-        if query.leaves > MAX_QUERY_PARAMETERS:  # type: ignore
+        if max_leaves is not None and query.leaves > max_leaves:  # type: ignore
             raise ValidationError('Too many search parameters.')
         return query
     except UnexpectedToken as e:

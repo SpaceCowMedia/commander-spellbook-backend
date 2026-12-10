@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError
 from spellbook.models import Card, OracleTag, OracleTagName, CardOracleTag, oracle_tag_key
+from spellbook.transformers.query_parsing import MAX_QUERY_PARAMETERS
 from spellbook.transformers.scryfall_query_transformer import scryfall_query_parser
 from .testing import SpellbookTestCaseWithSeeding, curated_card
 
@@ -196,6 +197,12 @@ class ScryfallQueryTests(SpellbookTestCaseWithSeeding):
     def test_reading_a_query_asks_the_database_nothing(self):
         with self.assertNumQueries(0):
             scryfall_query_parser('otag:creatureland otag:man-land t:creature')
+
+    def test_a_query_is_read_whole_unless_its_caller_caps_its_terms(self):
+        query = 't:creature ' + ' '.join(f'-!"Test Card {i}"' for i in range(MAX_QUERY_PARAMETERS))
+        self.assertEqual(matching(query), {'Test Bear', 'Test Dork', 'Test Ogre', 'Test Goyf'})
+        with self.assertRaisesMessage(ValidationError, 'Too many search parameters.'):
+            scryfall_query_parser(query, max_terms=MAX_QUERY_PARAMETERS)
 
     def test_an_unreadable_query_is_rejected(self):
         with self.assertRaises(ValidationError):

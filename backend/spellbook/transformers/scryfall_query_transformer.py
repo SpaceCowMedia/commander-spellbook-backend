@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from lark import Lark, Transformer
-from django.core.exceptions import ValidationError
 from django.db.models import Q
 from spellbook.parsers.scryfall_query_grammar import SCRYFALL_GRAMMAR
 from .query_parsing import parse_query
@@ -103,7 +102,5 @@ def scryfall_query_parser(query_string: str, max_terms: int | None = None) -> Q:
     No legality is implied: what a template means by its query and what a search means by one differ,
     so each caller adds the one its own context asks for. A caller taking the query from whoever is
     asking passes the number of terms it is willing to read.'''
-    query: ScryfallQuery = parse_query(PARSER, query_string)
-    if max_terms is not None and query.leaves > max_terms:
-        raise ValidationError('Too many search parameters.')
+    query: ScryfallQuery = parse_query(PARSER, query_string, max_terms)
     return query.q

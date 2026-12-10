@@ -197,13 +197,11 @@
         const { all } = attributes;
         if (attributes.term?.term !== term) {
             clearTimeout(debounce);
-            attributes.term = null;
-            const current = attributes;
-            if (term && all.more) {
+            const pages = attributes.term = term && all.more ? pagesOf(term) : null;
+            if (pages) {
                 debounce = setTimeout(() => {
-                    if (attributes === current && all.more) {
-                        current.term = pagesOf(term);
-                        load(current.term);
+                    if (attributes?.term === pages && all.more) {
+                        load(pages);
                     }
                 }, DEBOUNCE);
             }
@@ -211,10 +209,19 @@
         return [...new Set([...all.names, ...attributes.term?.names ?? []])].map(name => suggestion(name, 'attribute'));
     }
 
-    // the next page of the attributes the list shows, once its end comes into view
+    // the attribute pages still to come to the list: every attribute while nothing is written, else the ones
+    // matching what is, as the other pages would barely add to a filtered list
+    function pagesToCome() {
+        const pages = state?.context.token ? attributes?.term : attributes?.all;
+        return pages?.more && attributes.field === state.field && attributes.all.more ? pages : null;
+    }
+
+    // the next page, once the end of the list comes into view, but never the first page of a term before
+    // the writing pauses
     function loadMore() {
-        if (state && attributes?.field === state.field) {
-            load(attributes.all.more && attributes.term ? attributes.term : attributes.all);
+        const pages = pagesToCome();
+        if (pages?.page) {
+            load(pages);
         }
     }
 
@@ -485,7 +492,7 @@
         }
         const { active, items: { length } } = state;
         const moves = {
-            ArrowDown: (active + 1) % length,
+            ArrowDown: active + 1 < length ? active + 1 : pagesToCome() ? active : 0,
             ArrowUp: (active - 1 + length) % length,
             PageDown: Math.min(active + PAGE, length - 1),
             PageUp: Math.max(active - PAGE, 0),

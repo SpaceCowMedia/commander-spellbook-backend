@@ -21,7 +21,7 @@
 </p>
 <ul>
     {% for combo in duplicate_combos %}
-        <li><a href="{% url 'admin:spellbook_combo_change' combo.pk %}" target="_blank">{{ combo.pk }}: {{ combo }}</a></li>
+        <li><a href="{% url 'admin:spellbook_combo_change' combo.pk %}" target="_blank">[{{ combo.get_status_display }}] {{ combo.pk }}: {{ combo }}</a></li>
     {% endfor %}
     {% if duplicate_combo_count > duplicate_combos|length %}<li>...</li>{% endif %}
 </ul>

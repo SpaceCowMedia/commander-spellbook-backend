@@ -99,12 +99,14 @@ def submitted_multiple_copies(data: Mapping[str, Any], prefix: str) -> bool:
 
 
 def duplicate_combos_links(duplicate_combo_ids: list[int]) -> SafeString:
+    displayed_combo_ids = duplicate_combo_ids[:DUPLICATE_COMBOS_DISPLAY_LIMIT]
+    statuses = dict(Combo.objects.filter(pk__in=displayed_combo_ids).values_list('id', 'status'))
     links = format_html_join(
         ', ',
-        '<a href="{}" target="_blank">{}</a>',
+        '<a href="{}" target="_blank">[{}] {}</a>',
         (
-            (reverse('admin:spellbook_combo_change', args=[combo_id]), combo_id)
-            for combo_id in duplicate_combo_ids[:DUPLICATE_COMBOS_DISPLAY_LIMIT]
+            (reverse('admin:spellbook_combo_change', args=[combo_id]), Combo.Status(statuses[combo_id]).label, combo_id)
+            for combo_id in displayed_combo_ids
         ),
     )
     if len(duplicate_combo_ids) > DUPLICATE_COMBOS_DISPLAY_LIMIT:

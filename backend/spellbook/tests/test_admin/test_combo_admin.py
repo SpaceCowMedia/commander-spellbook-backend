@@ -556,7 +556,7 @@ class ComboAdminDuplicateConfirmationTests(ComboAdminTestCase):
         self.assertTemplateUsed(response, 'admin/spellbook/combo/duplicate_confirmation.html')
         content = response.content.decode()
         self.assertIn('Would you still like to add this combo?', content)
-        self.assertIn(f'{self.b5_id}:', content)
+        self.assertIn(f'[Utility] {self.b5_id}:', content)
         self.assertEqual(Combo.objects.count(), combo_count, 'The combo must not be added before the editor confirms.')
 
     def test_confirming_a_duplicate_combo_adds_it(self):
@@ -600,7 +600,7 @@ class ComboAdminDuplicateConfirmationTests(ComboAdminTestCase):
         self.assertTemplateUsed(response, 'admin/spellbook/combo/change_form.html')
         content = response.content.decode()
         self.assertIn('This combo was not saved', content)
-        self.assertIn(f'>{self.b5_id}</a>', content)
+        self.assertIn(f'>[Utility] {self.b5_id}</a>', content)
         self.assertEqual(Combo.objects.count(), combo_count, 'The combo must not be added after the editor cancels.')
 
     def test_the_confirmation_page_preserves_the_submitted_data(self):
@@ -630,7 +630,7 @@ class ComboAdminDuplicateConfirmationTests(ComboAdminTestCase):
         content = response.content.decode()
         self.assertIn('This combo was not saved', content)
         self.assertIn('This combo would still be a duplicate of 1 other combo', content)
-        self.assertIn(f'>{self.b5_id}</a>', content)
+        self.assertIn(f'>[Utility] {self.b5_id}</a>', content)
         self.assertEqual(Combo.objects.count(), combo_count)
 
         response = self.client.post(self.add_url(), data={**payload, 'mana_needed': '{W}'})
@@ -713,7 +713,7 @@ class ComboAdminDuplicateConfirmationTests(ComboAdminTestCase):
         self.assertTemplateUsed(response, 'admin/spellbook/combo/duplicate_confirmation.html')
         content = response.content.decode()
         self.assertIn('Would you still like to save this combo?', content)
-        self.assertIn(f'{self.b4_id}:', content)
+        self.assertIn(f'[Generator] {self.b4_id}:', content)
         self.assertEqual(
             set(Combo.objects.get(id=self.b5_id).uses.values_list('number', flat=True)),
             {self.c5_id, self.c6_id},

@@ -1,0 +1,89 @@
+.reference-autocomplete,
+.reference-autocomplete-flyout {
+    position: fixed;
+    box-sizing: border-box;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+}
+
+.reference-autocomplete {
+    z-index: 1000;
+    width: min(28em, calc(100vw - 8px));
+    max-height: 16.5em;
+    margin: 0;
+    padding: 2px 0;
+    overflow-y: auto;
+    background: var(--body-bg);
+    color: var(--body-fg);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+}
+
+/* the highlighted entry whole, over its row and past the edge of the list, wrapping only at the edge of the window */
+.reference-autocomplete-flyout {
+    z-index: 1001;
+    width: max-content;
+    border-radius: 0 4px 4px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.reference-autocomplete-flyout[hidden] {
+    display: none;
+}
+
+.reference-autocomplete li,
+.reference-autocomplete-flyout {
+    display: flex;
+    column-gap: 1.5em;
+    padding: 1px 8px;
+}
+
+/* every entry takes one line, cut where it does not fit */
+.reference-autocomplete li {
+    margin: 0;
+    list-style: none;
+    white-space: pre;
+    cursor: pointer;
+}
+
+.reference-autocomplete li > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.reference-autocomplete li:hover {
+    background: var(--selected-bg);
+}
+
+.reference-autocomplete li[aria-selected="true"],
+.reference-autocomplete-flyout {
+    background: var(--primary);
+    color: var(--primary-fg);
+}
+
+.reference-autocomplete-value {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.reference-autocomplete-detail {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 50%;
+    color: var(--body-quiet-color);
+}
+
+/* where the window cuts the flyout too, the value wraps while the detail stays whole */
+.reference-autocomplete-flyout .reference-autocomplete-detail {
+    flex-shrink: 0;
+    margin-left: auto;
+}
+
+.reference-autocomplete li[aria-selected="true"] .reference-autocomplete-detail,
+.reference-autocomplete-flyout .reference-autocomplete-detail {
+    color: inherit;
+    opacity: 0.85;
+}

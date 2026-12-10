@@ -31,6 +31,7 @@ from adminsortable2.admin import SortableAdminBase
 from spellbook.variants.variants_generator import DEFAULT_CARD_LIMIT
 from spellbook.models import FeatureAttribute, FeatureOfCardAttribute
 from spellbook.models.utils import sanitize_newlines_apostrophes_and_quotes, sanitize_mana, sanitize_scryfall_query
+from spellbook.models.validators import REFERENCES_VALIDATOR
 
 
 MESSAGE_LIST_LIMIT = 10
@@ -55,6 +56,31 @@ class NormalizedTextareaWidget(Textarea):
         return sanitize_newlines_apostrophes_and_quotes(s)
 
 
+def attribute_autocomplete() -> AutocompleteSelect:
+    '''The select of the admin picking an attribute, whose assets and source every attribute name is picked with.'''
+    return AutocompleteSelect(FeatureOfCardAttribute._meta.get_field('attribute'), admin.site)
+
+
+def attribute_autocomplete_source() -> dict[str, str]:
+    '''Where the autocomplete of the admin lists attribute names, and the parameters it asks for.'''
+    autocomplete = attribute_autocomplete()
+    return {
+        'url': autocomplete.get_url(),
+        'app_label': autocomplete.field.model._meta.app_label,
+        'model_name': autocomplete.field.model._meta.model_name,
+        'field_name': autocomplete.field.name,
+    }
+
+
+class ReferencesAutocompleteMixin:
+    '''Marks the widgets of the fields whose texts hold references, which reference_autocomplete.js completes.'''
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        formfield = super().formfield_for_dbfield(db_field, request, **kwargs)  # type: ignore[misc]
+        if formfield is not None and REFERENCES_VALIDATOR in db_field.validators:
+            formfield.widget.attrs['data-references'] = True
+        return formfield
+
+
 class AttributesWidget(Textarea):
     '''The explanation and the attributes of a producer, each attribute holding a text or nothing, shown
     as a summary of the texts written and of the attribute names, which opens an editor of the fields of
@@ -76,13 +102,8 @@ class AttributesWidget(Textarea):
     key_placeholder = '__key__'
 
     @property
-    def autocomplete(self) -> AutocompleteSelect:
-        '''The select of the admin picking an attribute, whose source and assets the editor picks them with.'''
-        return AutocompleteSelect(FeatureOfCardAttribute._meta.get_field('attribute'), admin.site)
-
-    @property
     def media(self):
-        return self.autocomplete.media + Media(js=['admin/js/admin/RelatedObjectLookups.js', 'admin/js/js-yaml/4.1.0/js-yaml.min.js', 'admin/js/dictionary_editor.js'], css={'all': ['admin/css/dictionary_editor.css']})
+        return attribute_autocomplete().media + Media(js=['admin/js/admin/RelatedObjectLookups.js', 'admin/js/js-yaml/4.1.0/js-yaml.min.js', 'admin/js/dictionary_editor.js'], css={'all': ['admin/css/dictionary_editor.css']})
 
     def key_template(self) -> str:
         '''The select of the attribute of a row, wrapped in the links of the admin to add, change or view
@@ -107,13 +128,7 @@ class AttributesWidget(Textarea):
         except ValueError:
             parsed = None
         context['widget']['keys'] = list(parsed) if isinstance(parsed, dict) else None
-        autocomplete = self.autocomplete
-        context['widget']['autocomplete'] = {
-            'url': autocomplete.get_url(),
-            'app_label': autocomplete.field.model._meta.app_label,
-            'model_name': autocomplete.field.model._meta.model_name,
-            'field_name': autocomplete.field.name,
-        }
+        context['widget']['autocomplete'] = attribute_autocomplete_source()
         context['widget']['permissions'] = self.permissions
         context['widget']['initial_attributes'] = self.initial_attributes
         context['widget']['shows_attributes'] = self.permissions.get('view', False) or self.permissions.get('add', False)

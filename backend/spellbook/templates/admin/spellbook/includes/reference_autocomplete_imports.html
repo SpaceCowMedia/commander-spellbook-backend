@@ -1,0 +1,7 @@
+{% load static %}
+
+{% block reference_autocomplete_imports %}
+{{ reference_syntax|json_script:"reference-syntax" }}
+<link rel="stylesheet" href="{% static 'admin/css/reference_autocomplete.css' %}">
+<script src="{% static 'admin/js/reference_autocomplete.js' %}"></script>
+{% endblock %}

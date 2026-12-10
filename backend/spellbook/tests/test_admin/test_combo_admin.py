@@ -9,10 +9,10 @@ from django.urls import reverse
 from django.utils.html import escape
 from django.db.models import Count
 from spellbook.admin.combo_admin import ALL_ZONE_LOCATIONS, ComboAdmin
-from spellbook.models import Card, CardInCombo, CardUsedInVariantSuggestion, Combo, Explanation, FeatureAttribute, FeatureProducedInCombo, FeatureProducedInVariantSuggestion, Variant, VariantSuggestion, ZoneLocation, recompute_all_counts
-from spellbook.models.references import format_alias_reference, format_line_reference
+from spellbook.models import Card, CardInCombo, CardUsedInVariantSuggestion, Combo, Explanation, FeatureAttribute, FeatureNeededInCombo, FeatureProducedInCombo, FeatureProducedInVariantSuggestion, TemplateInCombo, Variant, VariantSuggestion, ZoneLocation, recompute_all_counts
+from spellbook.models.references import ALIAS_MARKER, ALIAS_PREFIX, ATTRIBUTE_NAME_RESERVED_CHARACTERS, BUILT_IN_KEYS, FACE_MARKER, FEATURE_NAME_RESERVED_CHARACTERS, KEY_MARKER, LINE_REFERENCE_PREFIX, REFERENCE_BRACKETS, SELECTOR_MARKER, format_alias_reference, format_line_reference
 from spellbook.admin.ingredient_admin import AttributesForm
-from spellbook.admin.utils import AttributesWidget
+from spellbook.admin.utils import AttributesWidget, attribute_autocomplete_source
 from spellbook.models.utils import sanitize_newlines_apostrophes_and_quotes
 from ..testing import SpellbookTestCaseWithSeeding, save_dictionary
 
@@ -296,6 +296,58 @@ class ComboAdminAttributesWidgetTests(ComboAdminTestCase):
             with self.subTest(submitted=submitted):
                 self.assertEqual(widget.value_from_datadict({'attributes': submitted}, {}, 'attributes'), submitted)
         self.assertIn('Invalid, edit to fix', widget.render('attributes', 'not json'))
+
+
+class ComboAdminReferenceAutocompleteTests(ComboAdminTestCase):
+    def syntax(self, content: str) -> dict:
+        script = re.search(r'<script id="reference-syntax" type="application/json">(.*?)</script>', content, re.DOTALL)
+        assert script is not None
+        return json.loads(script[1])
+
+    def test_the_change_and_add_pages_load_the_autocomplete_with_the_syntax_of_references(self):
+        for url in (self.change_url(self.b2_id), self.add_url()):
+            with self.subTest(url=url):
+                content = self.client.get(url).content.decode()
+                self.assertIn('admin/js/reference_autocomplete.js', content)
+                self.assertIn('admin/css/reference_autocomplete.css', content)
+                self.assertEqual(self.syntax(content), {
+                    'brackets': list(REFERENCE_BRACKETS),
+                    'aliasPrefix': ALIAS_PREFIX,
+                    'linePrefix': LINE_REFERENCE_PREFIX,
+                    'faceMarker': FACE_MARKER,
+                    'selectorMarker': SELECTOR_MARKER,
+                    'keyMarker': KEY_MARKER,
+                    'aliasMarker': ALIAS_MARKER,
+                    'featureNameReserved': list(FEATURE_NAME_RESERVED_CHARACTERS),
+                    'attributeNameReserved': list(ATTRIBUTE_NAME_RESERVED_CHARACTERS),
+                    'builtInKeys': list(BUILT_IN_KEYS),
+                    'neededFeatures': 'featureneededincombo_set',
+                    'attributeSource': attribute_autocomplete_source(),
+                })
+                self.assertIn('name="featureneededincombo_set-TOTAL_FORMS"', content)
+
+    def marked(self, content: str) -> dict[str, set[str]]:
+        '''The fields whose controls are marked for the autocomplete, by the prefix of their rows.'''
+        fields = defaultdict[str, set[str]](set)
+        for tag in re.findall(r'<(?:textarea|input)\b[^>]*>', content):
+            if re.search(r'\sdata-references[\s=>]', tag) and (name := re.search(r'\sname="([^"]+)"', tag)):
+                prefix, _, field = name[1].rpartition('-')
+                fields[prefix.split('-')[0]].add(field)
+        return fields
+
+    def test_every_text_holding_references_is_marked_for_the_autocomplete(self):
+        marked = self.marked(self.client.get(self.change_url(self.b2_id)).content.decode())
+        self.assertEqual(marked[''], set(Combo.text_fields_with_references()))
+        for prefix, model in (('cardincombo_set', CardInCombo), ('templateincombo_set', TemplateInCombo), ('featureneededincombo_set', FeatureNeededInCombo), ('featureproducedincombo_set', FeatureProducedInCombo)):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(marked[prefix], set(model.text_fields_with_references()))
+        self.assertNotIn('featureremovedincombo_set', marked)
+
+    def test_other_pages_are_left_alone(self):
+        card = Card.objects.get(number=self.c1_id)
+        content = self.client.get(reverse('admin:spellbook_card_change', args=[card.pk])).content.decode()
+        self.assertNotIn('data-references', content)
+        self.assertNotIn('reference_autocomplete.js', content)
 
 
 class ComboAdminReferencesTests(ComboAdminTestCase):

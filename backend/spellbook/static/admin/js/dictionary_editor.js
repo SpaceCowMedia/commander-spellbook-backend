@@ -229,6 +229,10 @@
                 texts = element('div', { className: 'dictionary-texts dictionary-no-value', textContent: 'The attribute alone, with nothing to write.' });
             } else {
                 const input = element('textarea', { value: row.text, rows: Math.min(Math.max(row.text.split('\n').length, 1), 8), className: 'dictionary-text', readOnly: textLocked });
+                // a text written where its explanation takes references takes them too
+                if (editing.references) {
+                    input.dataset.references = '';
+                }
                 input.addEventListener('input', () => { row.text = input.value; });
                 texts = element('div', { className: 'dictionary-texts' }, [input]);
             }
@@ -378,7 +382,7 @@
         const stored = field.querySelector('textarea').value;
         const explanation = explanationOf(field);
         const permissions = permissionsOf(field);
-        editing = { field, tab: null, rows: [], explanation, saved: controlsOf(explanation).map(control => [control, stateOf(control)]), done: false, permissions, initial: JSON.parse(field.dataset.initial || '{}') };
+        editing = { field, tab: null, rows: [], explanation, saved: controlsOf(explanation).map(control => [control, stateOf(control)]), done: false, permissions, initial: JSON.parse(field.dataset.initial || '{}'), references: controlsOf(explanation).some(control => control.hasAttribute('data-references')) };
         dialog.querySelector('.dictionary-explanation-rows').replaceChildren(...explanation);
         dialog.querySelector('.dictionary-explanation').hidden = !explanation.length;
         // the way the admin hides an inline from who may do nothing with its rows, and offers to add rows to who only may add them

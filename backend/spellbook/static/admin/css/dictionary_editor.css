@@ -78,7 +78,8 @@ its names from the size of two lines of them */
     letter-spacing: 0.5px;
 }
 
-.dictionary-dialog > :not(h2):not(.select2-container):not(.dictionary-body) {
+.dictionary-dialog > .dictionary-problem,
+.dictionary-dialog > .dictionary-buttons {
     margin-left: 16px;
     margin-right: 16px;
 }

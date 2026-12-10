@@ -20,10 +20,10 @@ from django.shortcuts import redirect
 from django.utils import timezone
 from django.tasks import TaskResult
 from spellbook.models import Card, Explanation, FeatureAttribute, FeatureNeededInCombo, FeatureProducedInCombo, Template, Feature, Combo, CardInCombo, TemplateInCombo, Variant, VariantSuggestion, CardUsedInVariantSuggestion, TemplateRequiredInVariantSuggestion, ZoneLocation
-from spellbook.models.references import attribute_keys_referenced, references_past_copies_needed, references_to_features_not_needed, references_to_unknown_keys
+from spellbook.models.references import ALIAS_MARKER, ALIAS_PREFIX, ATTRIBUTE_NAME_RESERVED_CHARACTERS, BUILT_IN_KEYS, FACE_MARKER, FEATURE_NAME_RESERVED_CHARACTERS, KEY_MARKER, LINE_REFERENCE_PREFIX, REFERENCE_BRACKETS, SELECTOR_MARKER, attribute_keys_referenced, references_past_copies_needed, references_to_features_not_needed, references_to_unknown_keys
 from spellbook.models.utils import sanitize_newlines_apostrophes_and_quotes
 from spellbook.tasks import generate_variants_task
-from .utils import SpellbookModelAdmin, SpellbookAdminForm, CustomFilter, IngredientCountListFilter, join_for_message, object_tool
+from .utils import ReferencesAutocompleteMixin, SpellbookModelAdmin, SpellbookAdminForm, CustomFilter, IngredientCountListFilter, attribute_autocomplete_source, join_for_message, object_tool
 from .ingredient_admin import ComboIngredientAdmin, IngredientForm, WithFeatureAttributesAdminInline
 
 
@@ -112,6 +112,25 @@ def duplicate_combos_links(duplicate_combos: list[Combo]) -> SafeString:
     return links
 
 
+def reference_syntax(inline_admin_formsets) -> dict[str, Any]:
+    '''What reference_autocomplete.js completes references with: their syntax, the rows needing the
+    features they can name, and where attribute names are listed.'''
+    return {
+        'brackets': REFERENCE_BRACKETS,
+        'aliasPrefix': ALIAS_PREFIX,
+        'linePrefix': LINE_REFERENCE_PREFIX,
+        'faceMarker': FACE_MARKER,
+        'selectorMarker': SELECTOR_MARKER,
+        'keyMarker': KEY_MARKER,
+        'aliasMarker': ALIAS_MARKER,
+        'featureNameReserved': FEATURE_NAME_RESERVED_CHARACTERS,
+        'attributeNameReserved': ATTRIBUTE_NAME_RESERVED_CHARACTERS,
+        'builtInKeys': BUILT_IN_KEYS,
+        'neededFeatures': next((inline.formset.prefix for inline in inline_admin_formsets if inline.formset.model is FeatureNeededInCombo), None),
+        'attributeSource': attribute_autocomplete_source(),
+    }
+
+
 class ComboForm(SpellbookAdminForm):
     def clean(self) -> dict[str, Any]:
         cleaned_data = super().clean() or {}
@@ -164,7 +183,7 @@ class ComboIngredientInlineFormSet(CustomInlineFormSet):
             form.fields['zone_locations'].required = False
 
 
-class ComboIngredientAdminInline(ComboIngredientAdmin):
+class ComboIngredientAdminInline(ReferencesAutocompleteMixin, ComboIngredientAdmin):
     '''Inline of an ingredient of a combo. Starting locations are optional on utility combos, since they don't
     restrict what such a combo matches: leaving them blank saves the ingredient as starting in every zone.'''
     form = ComboIngredientForm
@@ -199,7 +218,7 @@ class TemplateInComboAdminInline(ComboIngredientAdminInline):
         return result
 
 
-class FeatureNeededInComboAdminInline(ComboIngredientAdmin):
+class FeatureNeededInComboAdminInline(ReferencesAutocompleteMixin, ComboIngredientAdmin):
     fields = [
         'feature',
         *ComboIngredientAdmin.fields,
@@ -223,7 +242,7 @@ class FeatureNeededInComboAdminInline(ComboIngredientAdmin):
         return result
 
 
-class FeatureProducedInComboAdminInline(WithFeatureAttributesAdminInline):
+class FeatureProducedInComboAdminInline(ReferencesAutocompleteMixin, WithFeatureAttributesAdminInline):
     model = FeatureProducedInCombo
     related_field = 'feature'
     fields = tuple(Explanation.explanation_fields())
@@ -297,7 +316,7 @@ def describe_combos(ids: list[int]) -> str:
 
 
 @admin.register(Combo)
-class ComboAdmin(SpellbookModelAdmin):
+class ComboAdmin(ReferencesAutocompleteMixin, SpellbookModelAdmin):
     form = ComboForm
     save_as = True
     readonly_fields = ['id', 'scryfall_link', 'updated', 'created']
@@ -337,6 +356,10 @@ class ComboAdmin(SpellbookModelAdmin):
                         classes.remove('collapse')
             inline_admin_formset.classes = ' '.join(classes)
         return inline_admin_formsets
+
+    def render_change_form(self, request, context, add=False, change=False, form_url='', obj=None):
+        context['reference_syntax'] = reference_syntax(context['inline_admin_formsets'])
+        return super().render_change_form(request, context, add, change, form_url, obj)
 
     def get_fieldsets(self, request, obj):
         fieldsets = super().get_fieldsets(request, obj)

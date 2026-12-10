@@ -8,7 +8,7 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 from django.utils.html import escape
 from django.db.models import Count
-from spellbook.admin.combo_admin import ALL_ZONE_LOCATIONS, ComboAdmin
+from spellbook.admin.combo_admin import ALL_ZONE_LOCATIONS, ComboAdmin, find_duplicate_combos
 from spellbook.models import Card, CardInCombo, CardUsedInVariantSuggestion, Combo, Explanation, FeatureAttribute, FeatureNeededInCombo, FeatureProducedInCombo, FeatureProducedInVariantSuggestion, TemplateInCombo, Variant, VariantSuggestion, ZoneLocation, recompute_all_counts
 from spellbook.models.references import ALIAS_MARKER, ALIAS_PREFIX, ATTRIBUTE_NAME_RESERVED_CHARACTERS, BUILT_IN_KEYS, FACE_MARKER, FEATURE_NAME_RESERVED_CHARACTERS, KEY_MARKER, LINE_REFERENCE_PREFIX, REFERENCE_BRACKETS, SELECTOR_MARKER, format_alias_reference, format_line_reference
 from spellbook.admin.ingredient_admin import AttributesForm
@@ -774,6 +774,66 @@ class ComboAdminDuplicateConfirmationTests(ComboAdminTestCase):
         response = self.client.post(self.change_url(self.b5_id), data={**payload, '_confirm_duplicate': 'Yes, I’m sure'})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(set(Combo.objects.get(id=self.b5_id).uses.values_list('number', flat=True)), {self.c8_id, self.c1_id})
+
+
+Requirements = tuple[dict[int, int], dict[int, int], dict[int, int]]
+
+
+class FindDuplicateCombosTests(SpellbookTestCaseWithSeeding):
+    '''Checks the query against the quantities each combo requires, summed by card number, template and feature in Python.'''
+
+    def setUp(self):
+        super().setUp()
+        repeating = Combo.objects.create(mana_needed='', notable_prerequisites='', description='repeats a feature', status=Combo.Status.UTILITY)
+        FeatureNeededInCombo.objects.create(feature_id=self.f1_id, combo=repeating, quantity=1)
+        FeatureNeededInCombo.objects.create(feature_id=self.f1_id, combo=repeating, quantity=1)
+        self.repeating_id = repeating.id
+
+    def requirements(self) -> dict[int, Requirements]:
+        sums = {combo_id: (defaultdict[int, int](int), defaultdict[int, int](int), defaultdict[int, int](int)) for combo_id in Combo.objects.values_list('id', flat=True)}
+        for i, rows in enumerate((
+            CardInCombo.objects.values_list('combo_id', 'card_id', 'quantity'),
+            TemplateInCombo.objects.values_list('combo_id', 'template_id', 'quantity'),
+            FeatureNeededInCombo.objects.values_list('combo_id', 'feature_id', 'quantity'),
+        )):
+            for combo_id, key, quantity in rows:
+                sums[combo_id][i][key] += quantity
+        return {combo_id: (dict(cards), dict(templates), dict(features)) for combo_id, (cards, templates, features) in sums.items()}
+
+    def found(self, requirements: Requirements, excluded_combo_id: int | None = None) -> set[int]:
+        cards, templates, features = requirements
+        return {combo.id for combo in find_duplicate_combos(cards=cards, templates=templates, features_needed=features, excluded_combo_id=excluded_combo_id)}
+
+    def expected(self, requirements: Requirements) -> set[int]:
+        return {combo_id for combo_id, required in self.requirements().items() if required == requirements}
+
+    def test_every_combo_is_found_by_its_own_requirements(self):
+        for combo_id, requirements in self.requirements().items():
+            with self.subTest(combo=combo_id):
+                self.assertIn(combo_id, self.found(requirements))
+                self.assertEqual(self.found(requirements), self.expected(requirements))
+
+    def test_changed_requirements_find_only_the_combos_requiring_them(self):
+        all_requirements = self.requirements()
+        keys = [set[int]().union(*(requirements[i] for requirements in all_requirements.values())) for i in range(3)]
+        for combo_id, requirements in all_requirements.items():
+            for i, quantities in enumerate(requirements):
+                changes = [{**quantities, key: quantity + 1} for key, quantity in quantities.items()]
+                changes += [{k: q for k, q in quantities.items() if k != key} for key in quantities]
+                changes += [{**quantities, key: 1} for key in sorted(keys[i] - quantities.keys())]
+                for changed in changes:
+                    changed_requirements: Requirements = tuple(changed if j == i else requirements[j] for j in range(3))  # type: ignore[assignment]
+                    with self.subTest(combo=combo_id, relation=i, quantities=changed):
+                        self.assertEqual(self.found(changed_requirements), self.expected(changed_requirements))
+
+    def test_rows_of_the_same_feature_add_up(self):
+        self.assertIn(self.repeating_id, self.found(({}, {}, {self.f1_id: 2})))
+        self.assertNotIn(self.repeating_id, self.found(({}, {}, {self.f1_id: 1})))
+
+    def test_the_excluded_combo_is_not_found(self):
+        requirements = self.requirements()[self.b5_id]
+        self.assertIn(self.b5_id, self.found(requirements))
+        self.assertNotIn(self.b5_id, self.found(requirements, excluded_combo_id=self.b5_id))
 
 
 class ComboAdminRestoreTests(ComboAdminTestCase):

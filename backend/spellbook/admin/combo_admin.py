@@ -5,9 +5,8 @@ from urllib.parse import urlencode
 from adminsortable2.admin import CustomInlineFormSet
 from django.contrib.admin import ActionLocation, action
 from django.contrib.admin.options import InlineModelAdmin
-from django.db.models import Case, Sum, When, Count, Q, QuerySet
+from django.db.models import Case, Exists, OuterRef, Subquery, Sum, When, Count, Q, QuerySet
 from django.contrib import admin, messages
-from django.db.models.functions import Coalesce
 from django.forms.models import BaseModelFormSet
 from django.http import HttpResponse
 from django.http.request import HttpRequest
@@ -44,28 +43,31 @@ def find_duplicate_combos(
     excluded_combo_id: int | None = None,
 ) -> list[Combo]:
     '''Find the combos requiring exactly the given cards, templates and features, in the given quantities.'''
-    duplicate_combos_query = Combo.objects.all()
-    cards_query = Combo.objects.all()
-    for card_id, quantity in cards.items():
-        cards_query = cards_query.alias(matched_cards=Sum('cardincombo__quantity', filter=Q(cardincombo__card_id=card_id))).filter(matched_cards=quantity)
-    duplicate_combos_query = duplicate_combos_query.filter(pk__in=cards_query)
-    templates_query = Combo.objects.all()
-    for template_id, quantity in templates.items():
-        templates_query = templates_query.alias(matched_templates=Sum('templateincombo__quantity', filter=Q(templateincombo__template_id=template_id))).filter(matched_templates=quantity)
-    duplicate_combos_query = duplicate_combos_query.filter(pk__in=templates_query)
-    features_query = Combo.objects.all()
-    for feature_id, quantity in features_needed.items():
-        features_query = features_query.alias(features=Sum('featureneededincombo__quantity', filter=Q(featureneededincombo__feature_id=feature_id))).filter(features=quantity)
-    duplicate_combos_query = duplicate_combos_query.filter(pk__in=features_query)
-    for quantity_field, expected_total in (
-        ('cardincombo__quantity', sum(cards.values())),
-        ('templateincombo__quantity', sum(templates.values())),
-        ('featureneededincombo__quantity', sum(features_needed.values())),
-    ):
-        duplicate_combos_query = duplicate_combos_query.filter(pk__in=duplicate_combos_query.alias(total=Coalesce(Sum(quantity_field), 0)).filter(total=expected_total))
+    duplicate_combos_query = Combo.objects.filter(
+        rows_adding_up_to(CardInCombo, 'card_id', cards),
+        rows_adding_up_to(TemplateInCombo, 'template_id', templates),
+        rows_adding_up_to(FeatureNeededInCombo, 'feature_id', features_needed),
+    )
     if excluded_combo_id is not None:
         duplicate_combos_query = duplicate_combos_query.exclude(pk=excluded_combo_id)
-    return list(duplicate_combos_query.only('id', 'status', 'name'))
+    return list(duplicate_combos_query.only('pk', 'status', 'name'))
+
+
+def rows_adding_up_to(model: type[CardInCombo | TemplateInCombo | FeatureNeededInCombo], key: str, quantities: dict[int, int]) -> Q:
+    '''Matches the combos whose rows of the given model add up to exactly the given quantities by key.
+
+    Each model is grouped on its own: grouping the three together would multiply their rows into each other's sums.
+    Only the combos having a row of the first key are grouped, as every combo matching has one.'''
+    if not quantities:
+        return Q(~Exists(model.objects.filter(combo_id=OuterRef('pk'))))
+    sums = {f'quantity_{i}': Sum('quantity', filter=Q(**{key: k})) for i, k in enumerate(quantities)}
+    matching_combos = model.objects \
+        .filter(combo_id__in=Subquery(model.objects.filter(**{key: next(iter(quantities))}).values('combo_id'))) \
+        .values('combo_id') \
+        .alias(total=Sum('quantity'), **sums) \
+        .filter(total=sum(quantities.values()), **{alias: quantity for alias, quantity in zip(sums, quantities.values())}) \
+        .values('combo_id')
+    return Q(pk__in=matching_combos)
 
 
 def submitted_quantities(formset: BaseModelFormSet | None, related_field_name: str) -> dict[int, int] | None:

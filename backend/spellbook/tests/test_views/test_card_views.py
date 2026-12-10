@@ -1,3 +1,4 @@
+import datetime
 import json
 from uuid import uuid4
 from django.urls import reverse
@@ -20,6 +21,8 @@ class CardViewsTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(card_result.keywords, c.keywords)
         self.assertEqual(card_result.mana_value, c.mana_value)
         self.assertEqual(card_result.reserved, c.reserved)
+        self.assertEqual(card_result.latest_printing_set, c.latest_printing_set)
+        self.assertEqual(card_result.latest_printing_date, c.latest_printing_date.isoformat() if c.latest_printing_date else None)
         self.assertEqual(card_result.variant_count, c.variant_count)
         self.assertEqual(card_result.legalities.commander, c.legal_commander)
         self.assertEqual(card_result.legalities.pauper_commander_main, c.legal_pauper_commander_main)
@@ -73,11 +76,13 @@ class CardViewsTests(SpellbookTestCaseWithSeeding):
             self.card_assertions(result.results[i])
 
     def test_cards_detail_view(self):
+        Card.objects.filter(number=self.c1_id).update(latest_printing_date=datetime.date(2024, 2, 9))
         response = self.client.get(reverse('cards-detail', args=[self.c1_id]), follow=True)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.get('Content-Type'), 'application/json')
         result = json.loads(response.content, object_hook=json_to_python_lambda)
         self.assertEqual(result.id, self.c1_id)
+        self.assertEqual(result.latest_printing_date, '2024-02-09')
         self.card_assertions(result)
 
     def test_cards_list_view_includes_the_uncurated_cards(self):

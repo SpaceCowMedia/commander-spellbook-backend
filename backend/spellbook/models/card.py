@@ -64,6 +64,7 @@ class Card(NamedModel, Playable, PreSaveModelMixin, ScryfallLinkMixin):
             'produced_mana',
             'reserved',
             'latest_printing_set',
+            'latest_printing_date',
             'reprinted',
             'game_changer',
             'tutor',
@@ -101,6 +102,7 @@ class Card(NamedModel, Playable, PreSaveModelMixin, ScryfallLinkMixin):
     )
     reserved = models.BooleanField(default=False, verbose_name='reserved list card')
     latest_printing_set = models.CharField(max_length=10, blank=True, help_text='Set code of latest printing of card', verbose_name='latest printing set of card')
+    latest_printing_date = models.DateField(blank=True, null=True, help_text='Release date of the printing the set code names', verbose_name='latest printing date of card')
     reprinted = models.BooleanField(default=False, verbose_name='reprinted card')
     tutor = models.BooleanField(default=False, verbose_name='tutor card')
     mass_land_denial = models.BooleanField(default=False, help_text='Whether this card can inhibit or destroy numerous lands', verbose_name='mass land denial card')

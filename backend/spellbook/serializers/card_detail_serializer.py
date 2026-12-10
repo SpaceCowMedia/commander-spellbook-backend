@@ -66,6 +66,7 @@ class CardDetailSerializer(CardSerializer):
             'produced_mana',
             'reserved',
             'latest_printing_set',
+            'latest_printing_date',
             'reprinted',
             'game_changer',
             'tutor',

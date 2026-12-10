@@ -316,6 +316,7 @@ def apply_scryfall_fields(card: Card, card_in_db: dict, scryfall: Scryfall):
         p = card_prices['cardmarket']['price'] if card_prices['cardmarket'] is not None and card_prices['cardmarket'].get('price') else 0.0
         card.price_cardmarket = round(Decimal.from_float(p), 2)
     card.latest_printing_set = card_in_db['set'].lower()
+    card.latest_printing_date = datetime.date.fromisoformat(card_in_db['released_at'])
     card.reprinted = reprint(card_in_db)
     if card_in_db['image_status'] != 'missing':
         single_face = bool(card_in_db.get('image_uris')) or 'card_faces' not in card_in_db

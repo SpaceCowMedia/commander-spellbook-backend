@@ -1,3 +1,4 @@
+import datetime
 import uuid
 from unittest.mock import patch
 from django.tasks import TaskResult, TaskResultStatus
@@ -107,6 +108,8 @@ class CardSyncTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(created.mana_cost, '{G}')
         self.assertEqual(created.power, '1')
         self.assertEqual(created.produced_mana, 'G')
+        self.assertEqual(created.latest_printing_set, 'tst')
+        self.assertEqual(created.latest_printing_date, datetime.date(2020, 1, 1))
         # the number a search compares is derived when the card is written, not by the sync
         self.assertIsNone(created.power_value)
         created.save()

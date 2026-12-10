@@ -43,6 +43,18 @@ class CardTypeFilter(CustomFilter):
         return Q(type_line__icontains=value)
 
 
+class LatestPrintingYearFilter(CustomFilter):
+    title = 'latest printing year'
+    parameter_name = 'latest_printing_year'
+    data_type = int
+
+    def lookups(self, request, model_admin):
+        return [(date.year, str(date.year)) for date in Card.objects.dates('latest_printing_date', 'year', order='DESC')]
+
+    def filter(self, value: int) -> Q:
+        return Q(latest_printing_date__year=value)
+
+
 class FeatureOfCardAdminInline(FeatureOfCardAdmin):
     related_field = 'feature'
     verbose_name = 'Feature'
@@ -82,6 +94,8 @@ class CardAdmin(SpellbookModelAdmin):
         IdentityFilter,
         CuratedFilter,
         CardTypeFilter,
+        LatestPrintingYearFilter,
+        'reprinted',
         'legal_commander',
         ManagedByScryfallFilter,
         'game_changer',

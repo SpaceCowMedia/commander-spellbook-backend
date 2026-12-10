@@ -5,8 +5,8 @@ from ..testing import SpellbookTestCaseWithSeeding
 # every field the form fills from Scryfall, and the input it writes into
 FILLED_FIELDS = [
     'identity', 'type_line', 'faces', 'oracle_text', 'keywords', 'mana_cost', 'power', 'toughness',
-    'loyalty', 'layout', 'produced_mana', 'mana_value', 'reserved', 'latest_printing_set', 'reprinted',
-    'game_changer', 'spoiler', 'layout_rotation_front',
+    'loyalty', 'layout', 'produced_mana', 'mana_value', 'reserved', 'latest_printing_set',
+    'latest_printing_date', 'reprinted', 'game_changer', 'spoiler', 'layout_rotation_front',
 ]
 
 

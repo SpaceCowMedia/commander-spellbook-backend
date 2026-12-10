@@ -1,3 +1,4 @@
+import datetime
 from django.urls import reverse
 from spellbook.models import Card, Variant
 from ..testing import SpellbookTestCaseWithSeeding
@@ -15,6 +16,28 @@ class CardAdminTests(SpellbookTestCaseWithSeeding):
         response = self.client.get(reverse('admin:spellbook_card_changelist'), query_params={'_facets': 'True'})  # type: ignore
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'?_facets=True&amp;identity=C', response.content)
+
+    def test_changelist_filters_by_latest_printing_year(self):
+        self.client.force_login(self.admin)
+        old = Card.objects.create(name='Old Card', type_line='Instant', latest_printing_date=datetime.date(1993, 8, 5))
+        new = Card.objects.create(name='New Card', type_line='Instant', latest_printing_date=datetime.date(2025, 1, 1))
+        response = self.client.get(reverse('admin:spellbook_card_changelist'), query_params={'latest_printing_year': '1993', '_facets': 'True'})  # type: ignore
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(response.context['cl'].result_list), [old])
+        self.assertContains(response, '?_facets=True&amp;latest_printing_year=2025')
+        self.assertNotIn(new, response.context['cl'].result_list)
+
+    def test_changelist_filters_by_reprinted(self):
+        self.client.force_login(self.admin)
+        reprinted = Card.objects.create(name='Reprinted Card', type_line='Instant', reprinted=True)
+        for value, expected in (('1', True), ('0', False)):
+            with self.subTest(reprinted=expected):
+                response = self.client.get(reverse('admin:spellbook_card_changelist'), query_params={'reprinted__exact': value})  # type: ignore
+                self.assertEqual(response.status_code, 200)
+                results = list(response.context['cl'].result_list)
+                self.assertTrue(results)
+                self.assertTrue(all(card.reprinted == expected for card in results))
+                self.assertEqual(reprinted in results, expected)
 
     def test_autocomplete_offers_curated_cards_by_number(self):
         self.client.force_login(self.admin)

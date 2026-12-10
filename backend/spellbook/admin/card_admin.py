@@ -105,6 +105,10 @@ class CardAdmin(SpellbookModelAdmin):
             'replaces__id',
         ):
             return False
+        if lookup in (
+            'features__id',
+        ):
+            return True
         return super().lookup_allowed(lookup, value, request)  # type: ignore  # deprecated typing
 
     def get_readonly_fields(self, request, obj):

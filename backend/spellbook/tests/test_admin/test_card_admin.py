@@ -1,5 +1,5 @@
 from django.urls import reverse
-from spellbook.models import Card
+from spellbook.models import Card, Variant
 from ..testing import SpellbookTestCaseWithSeeding
 
 
@@ -75,3 +75,15 @@ class CardAdminTests(SpellbookTestCaseWithSeeding):
         messages = [str(m) for m in response.context['messages']]
         self.assertIn(f'Curated A Card To Curate as card number {first.number}, B Card To Curate as card number {second.number}.', messages)
         self.assertIn(f'Already curated: {curated.name} as card number {curated.number}.', messages)
+
+    def test_change_view_links_to_the_variants_using_the_card(self):
+        self.client.force_login(self.admin)
+        self.generate_variants()
+        card = Card.objects.get(number=self.c1_id)
+        variants = set(Variant.objects.filter(uses=card).values_list('id', flat=True))
+        self.assertTrue(variants)
+        response = self.client.get(reverse('admin:spellbook_card_change', args=[card.pk]))
+        self.assertContains(response, f'{reverse("admin:spellbook_variant_changelist")}?uses__id={card.pk}')
+        response = self.client.get(reverse('admin:spellbook_variant_changelist'), {'uses__id': card.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({variant.id for variant in response.context['cl'].result_list}, variants)

@@ -42,8 +42,8 @@ def find_duplicate_combos(
     templates: dict[int, int],
     features_needed: dict[int, int],
     excluded_combo_id: int | None = None,
-) -> list[int]:
-    '''Find the ids of the combos requiring exactly the given cards, templates and features, in the given quantities.'''
+) -> list[Combo]:
+    '''Find the combos requiring exactly the given cards, templates and features, in the given quantities.'''
     duplicate_combos_query = Combo.objects.all()
     cards_query = Combo.objects.all()
     for card_id, quantity in cards.items():
@@ -65,7 +65,7 @@ def find_duplicate_combos(
         duplicate_combos_query = duplicate_combos_query.filter(pk__in=duplicate_combos_query.alias(total=Coalesce(Sum(quantity_field), 0)).filter(total=expected_total))
     if excluded_combo_id is not None:
         duplicate_combos_query = duplicate_combos_query.exclude(pk=excluded_combo_id)
-    return list(duplicate_combos_query.values_list('id', flat=True))
+    return list(duplicate_combos_query.only('id', 'status', 'name'))
 
 
 def submitted_quantities(formset: BaseModelFormSet | None, related_field_name: str) -> dict[int, int] | None:
@@ -98,18 +98,16 @@ def submitted_multiple_copies(data: Mapping[str, Any], prefix: str) -> bool:
     return False
 
 
-def duplicate_combos_links(duplicate_combo_ids: list[int]) -> SafeString:
-    displayed_combo_ids = duplicate_combo_ids[:DUPLICATE_COMBOS_DISPLAY_LIMIT]
-    statuses = dict(Combo.objects.filter(pk__in=displayed_combo_ids).values_list('id', 'status'))
+def duplicate_combos_links(duplicate_combos: list[Combo]) -> SafeString:
     links = format_html_join(
         ', ',
         '<a href="{}" target="_blank">[{}] {}</a>',
         (
-            (reverse('admin:spellbook_combo_change', args=[combo_id]), Combo.Status(statuses[combo_id]).label, combo_id)
-            for combo_id in displayed_combo_ids
+            (reverse('admin:spellbook_combo_change', args=[combo.pk]), combo.get_status_display(), combo.pk)
+            for combo in duplicate_combos[:DUPLICATE_COMBOS_DISPLAY_LIMIT]
         ),
     )
-    if len(duplicate_combo_ids) > DUPLICATE_COMBOS_DISPLAY_LIMIT:
+    if len(duplicate_combos) > DUPLICATE_COMBOS_DISPLAY_LIMIT:
         links += mark_safe('...')
     return links
 
@@ -628,7 +626,7 @@ class ComboAdmin(SpellbookModelAdmin):
 
     def _changeform_view(self, request: HttpRequest, object_id, form_url, extra_context):
         response = super()._changeform_view(request, object_id, form_url, extra_context)  # type: ignore  # private method
-        duplicate_combos: list[int] | None = getattr(request, 'duplicate_combos_to_confirm', None)
+        duplicate_combos: list[Combo] | None = getattr(request, 'duplicate_combos_to_confirm', None)
         if duplicate_combos:
             if response.context_data['adminform'].form.errors:
                 # A combo with errors of its own is shown back to the editor with them, instead of the confirmation page
@@ -645,7 +643,7 @@ class ComboAdmin(SpellbookModelAdmin):
             return self.render_duplicate_confirmation(request, object_id, duplicate_combos)
         return response
 
-    def render_duplicate_confirmation(self, request: HttpRequest, object_id, duplicate_combos: list[int]) -> TemplateResponse:
+    def render_duplicate_confirmation(self, request: HttpRequest, object_id, duplicate_combos: list[Combo]) -> TemplateResponse:
         opts = self.model._meta
         return TemplateResponse(request, 'admin/spellbook/combo/duplicate_confirmation.html', {
             **self.admin_site.each_context(request),
@@ -654,7 +652,7 @@ class ComboAdmin(SpellbookModelAdmin):
             'opts': opts,
             'object_id': object_id,
             'add': object_id is None,
-            'duplicate_combos': Combo.objects.filter(pk__in=duplicate_combos[:DUPLICATE_COMBOS_DISPLAY_LIMIT]),
+            'duplicate_combos': duplicate_combos[:DUPLICATE_COMBOS_DISPLAY_LIMIT],
             'duplicate_combo_count': len(duplicate_combos),
             'preserved_form_data': [
                 (name, value)

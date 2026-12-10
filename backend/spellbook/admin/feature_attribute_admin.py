@@ -1,5 +1,5 @@
 from django.contrib import admin
-from django.db.models import Exists, OuterRef, Prefetch, Q, QuerySet, Subquery
+from django.db.models import OuterRef, Prefetch, Q, QuerySet, Subquery
 from django.http import HttpRequest
 from spellbook.models import Card, FeatureAttribute, Combo, FeatureNeededInCombo, FeatureOfCardAttribute, FeatureProducedInCombo, FeatureProducedInComboAttribute, replace_attribute_references
 from .utils import MergeableModelAdmin, SpellbookAdminForm, count_subquery
@@ -67,8 +67,9 @@ class FeatureAttributeAdmin(MergeableModelAdmin):
         feature_id = request.GET.get('feature_id')
         if feature_id is not None:
             try:
+                # EXISTS would be as fast, but the planner overestimates it past the JIT threshold
                 queryset = queryset.filter(
-                    Q(name__iexact=search_term) | Exists(FeatureOfCardAttribute.objects.filter(attribute_id=OuterRef('pk'), producer__feature_id=feature_id)) | Exists(FeatureProducedInComboAttribute.objects.filter(attribute_id=OuterRef('pk'), producer__feature_id=feature_id)),
+                    Q(name__iexact=search_term) | Q(pk__in=FeatureOfCardAttribute.objects.filter(producer__feature_id=feature_id).values('attribute_id')) | Q(pk__in=FeatureProducedInComboAttribute.objects.filter(producer__feature_id=feature_id).values('attribute_id')),
                 )
             except ValueError:
                 pass

@@ -88,7 +88,7 @@ def set_status(request, queryset, status: Variant.Status):
         Variant.objects.bulk_serialize(variants, fields=['status', 'published', 'updated'], serializer=VariantSerializer, batch_size=DEFAULT_BATCH_SIZE)
         recompute_counts(variant_ids=recount)
     plural = 's' if len(variants) > 1 else ''
-    messages.success(request, f'{len(variants)} variant{plural} marked as {status.name}.')
+    messages.success(request, f'{len(variants)} variant{plural} marked as {status.label}.')
     if publish:
         if unpublished:
             notify_task.enqueue(
@@ -103,7 +103,7 @@ def set_status(request, queryset, status: Variant.Status):
 
 
 def status_action(status: Variant.Status):
-    @action(description=f'Mark selected variants as {status.name.replace("_", " ")}')
+    @action(description=f'Mark selected variants as {status.label}')
     def set_status_action(modeladmin, request, queryset: QuerySet):
         set_status(request, queryset, status)
     set_status_action.__name__ = f'set_{status.name.lower()}'

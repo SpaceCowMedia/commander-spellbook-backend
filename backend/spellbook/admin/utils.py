@@ -412,6 +412,8 @@ class SpellbookModelAdmin(LocalDatetimeAdminMixin, SortableAdminBase, ModelAdmin
                         .removesuffix('__search')
                     points = base_points + (len(sub_terms) - i) * len(self.search_fields) - j
                     cases.append(When(**{f'{field}__{matcher}': term, 'then': points}))
+        # ties keep the order the results had, which the ordering check makes total
+        ordering = queryset.query.order_by or self.model._meta.ordering
         # Here using annotate instead of alias avoids repeating the case when clause three times in the query
         return queryset.annotate(
             _match_points=Max(
@@ -420,7 +422,7 @@ class SpellbookModelAdmin(LocalDatetimeAdminMixin, SortableAdminBase, ModelAdmin
                     default=0,
                 )
             )
-        ).order_by('-_match_points')
+        ).order_by('-_match_points', *ordering)
 
     def save_related(self, request: HttpRequest, form, formsets, change: bool):
         super().save_related(request, form, formsets, change)

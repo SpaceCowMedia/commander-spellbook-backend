@@ -123,7 +123,7 @@ class Combo(Recipe, Explanation, ScryfallLinkMixin):
         verbose_name = 'combo'
         verbose_name_plural = 'combos'
         default_manager_name = 'objects'
-        ordering = ['created']
+        ordering = ['created', 'pk']
         indexes = [
             models.Index(fields=['variant_count']),
             models.Index(fields=['public_variant_count']),

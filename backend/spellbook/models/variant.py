@@ -224,7 +224,7 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
                 default=models.Value(10),
             ),
             '-created',
-            'id'
+            'pk'
         ]
         indexes = [
             models.Index(fields=['status']),

@@ -421,6 +421,34 @@ class FeatureAdminProducedByCountTests(SpellbookTestCaseWithSeeding):
         self.assertFalse([query['sql'] for query in queries if 'featureproducedbyvariant' in query['sql']])
 
 
+class FeatureAdminSearchTiesTests(SpellbookTestCaseWithSeeding):
+    '''Features scoring the same for a search keep their default order, by name.'''
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+        for name in ('Tiebreak C', 'Tiebreak A', 'Tiebreak D', 'Tiebreak B'):
+            Feature.objects.create(name=name)
+
+    def test_the_changelist_orders_tied_results_by_name(self):
+        response = self.client.get(reverse('admin:spellbook_feature_changelist'), query_params={'q': 'tiebreak'})  # type: ignore
+        self.assertEqual([feature.name for feature in response.context['cl'].result_list], ['Tiebreak A', 'Tiebreak B', 'Tiebreak C', 'Tiebreak D'])
+
+    def test_the_autocomplete_orders_tied_results_by_name(self):
+        response = self.client.get(reverse('admin:autocomplete'), query_params={  # type: ignore
+            'app_label': 'spellbook',
+            'model_name': 'featureneededincombo',
+            'field_name': 'feature',
+            'term': 'tiebreak',
+        })
+        self.assertEqual([result['text'] for result in response.json()['results']], ['Tiebreak A', 'Tiebreak B', 'Tiebreak C', 'Tiebreak D'])
+
+    def test_a_better_match_still_comes_first(self):
+        Feature.objects.create(name='Tiebreak')
+        response = self.client.get(reverse('admin:spellbook_feature_changelist'), query_params={'q': 'tiebreak'})  # type: ignore
+        self.assertEqual([feature.name for feature in response.context['cl'].result_list][0], 'Tiebreak')
+
+
 class FeatureAdminAttributePermissionsTests(SpellbookTestCaseWithSeeding):
     '''The attributes of a card row are rows of their own, which only the permissions on them let see, add, change or remove.'''
 

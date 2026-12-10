@@ -141,7 +141,7 @@ class FeatureProducedInVariantSuggestion(models.Model):
         return self.feature
 
     class Meta:
-        ordering = ['feature', 'id']
+        ordering = ['feature', 'pk']
 
 
 @receiver([post_save, post_delete], sender=CardUsedInVariantSuggestion, dispatch_uid='card_used_in_variant_suggestion_saved')

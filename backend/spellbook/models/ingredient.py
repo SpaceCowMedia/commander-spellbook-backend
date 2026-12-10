@@ -99,7 +99,7 @@ class Ingredient(models.Model):
 
     class Meta:
         abstract = True
-        ordering = ['id']
+        ordering = ['pk']
 
 
 class OrderedIngredient(Ingredient):
@@ -107,7 +107,7 @@ class OrderedIngredient(Ingredient):
 
     class Meta(Ingredient.Meta):
         abstract = True
-        ordering = ['order', 'id']
+        ordering = ['order', 'pk']
 
 
 class ComboIngredient(OrderedIngredient):

@@ -45,7 +45,7 @@ class OracleTagName(models.Model):
     class Meta:
         verbose_name = 'oracle tag name'
         verbose_name_plural = 'oracle tag names'
-        ordering = ['name']
+        ordering = ['normalized_name']
 
     def __str__(self):
         return self.name

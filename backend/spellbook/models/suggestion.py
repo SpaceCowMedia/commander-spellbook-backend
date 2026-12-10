@@ -27,4 +27,5 @@ class Suggestion(models.Model):
                 default=models.Value(10),
             ),
             'created',
+            'pk',
         ]

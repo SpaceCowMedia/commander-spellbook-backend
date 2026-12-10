@@ -80,24 +80,32 @@ def cards_by_name(bulk: Iterable[dict]) -> dict[str, dict]:
 
     When two cards share a name, one some format allows takes it from one printed to be playable nowhere,
     the way Pick Your Poison from Karlov Manor takes it from the playtest card it was named after. Between
-    two cards alike in that, the first printed keeps it, and a card with faces never takes it.'''
+    two cards alike in that, the one named so outright takes it from one with a face named so, the way
+    Rampant Growth does from Studious First-Year whatever their printings, and otherwise the earlier
+    printing keeps it.'''
     card_db = dict[str, dict]()
+    held_by_face = set[str]()
     for card in bulk:
         if (any(game in card['games'] for game in ['paper', 'arena', 'mtgo']) or not card['games']) and card['layout'] not in {'art_series', 'vanguard', 'scheme', 'token'}:
-            card_and_faces = [card]
             faces = card.get('card_faces', [])
-            if len(faces) > 1:
-                card_and_faces += faces
-            for face in card_and_faces:
-                name = standardize_name(face['name'])
+            names = [(card['name'], False)] + [(face['name'], True) for face in faces if len(faces) > 1]
+            for face_name, by_face in names:
+                name = standardize_name(face_name)
                 holder = card_db.get(name)
                 if holder is None:
-                    card_db[name] = card
+                    takes = True
                 elif never_legal(holder) != never_legal(card):
-                    if never_legal(holder):
-                        card_db[name] = card
-                elif card['released_at'] < holder['released_at'] and len(card_and_faces) == 1:
+                    takes = never_legal(holder)
+                elif (name in held_by_face) != by_face:
+                    takes = not by_face
+                else:
+                    takes = not by_face and card['released_at'] < holder['released_at']
+                if takes:
                     card_db[name] = card
+                    if by_face:
+                        held_by_face.add(name)
+                    else:
+                        held_by_face.discard(name)
     return card_db
 
 

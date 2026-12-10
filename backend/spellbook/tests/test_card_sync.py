@@ -274,6 +274,8 @@ class NameSharedByTwoOracleCardsTests(SpellbookTestCaseWithSeeding):
 
     playtest = bulk_card('Pick Your Poison', str(uuid.uuid4()), released_at='2021-08-20', legalities=NO_LEGALITIES, set_type='funny', promo_types=['playtest'])
     legal = bulk_card('Pick Your Poison', str(uuid.uuid4()), released_at='2024-02-09')
+    reprinted = bulk_card('Rampant Growth', str(uuid.uuid4()), released_at='2026-11-13')
+    faced = bulk_card('Studious First-Year // Rampant Growth', str(uuid.uuid4()), released_at='2026-04-24', card_faces=[{'name': 'Studious First-Year', 'oracle_text': 'Prepared.'}, {'name': 'Rampant Growth', 'oracle_text': 'Search.'}])
 
     def test_the_one_a_format_allows_stands_for_the_name(self):
         for bulk in ([self.playtest, self.legal], [self.legal, self.playtest]):
@@ -293,6 +295,21 @@ class NameSharedByTwoOracleCardsTests(SpellbookTestCaseWithSeeding):
         later = bulk_card('Ancestral Recall', str(uuid.uuid4()), released_at='2026-04-24')
         for bulk in ([first, faced, later], [later, faced, first]):
             self.assertEqual(cards_by_name(bulk)['ancestral recall']['oracle_id'], first['oracle_id'])
+
+    def test_a_card_named_so_outright_takes_the_name_from_a_face_whatever_its_printing(self):
+        for bulk in ([self.reprinted, self.faced], [self.faced, self.reprinted]):
+            by_name = cards_by_name(bulk)
+            self.assertEqual(by_name['rampant growth']['oracle_id'], self.reprinted['oracle_id'])
+            self.assertEqual(by_name['studious first-year']['oracle_id'], self.faced['oracle_id'])
+
+    def test_a_curated_card_without_oracle_id_finds_itself_rather_than_a_face(self):
+        Card.objects.create(name='Studious First-Year // Rampant Growth', oracle_id=uuid.UUID(self.faced['oracle_id']), type_line='Creature — Human Druid // Sorcery')
+        curated = curated_card(name='Rampant Growth', oracle_id=None, type_line='Sorcery')
+        errors = []
+        to_save, _, _ = update_cards(list(Card.objects.order_by()), scryfall_data(self.faced, self.reprinted), log=lambda t: None, log_warning=lambda t: None, log_error=errors.append)
+        self.assertEqual(errors, [])
+        self.assertIn(curated.pk, [card.pk for card in to_save])
+        self.assertEqual(next(card for card in to_save if card.pk == curated.pk).oracle_id, uuid.UUID(self.reprinted['oracle_id']))
 
     def test_the_sync_swaps_the_row_holding_the_playtest_card_in_one_run(self):
         held = Card.objects.create(name='Pick Your Poison', oracle_id=uuid.UUID(self.playtest['oracle_id']), type_line='Sorcery')

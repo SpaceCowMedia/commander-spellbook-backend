@@ -93,19 +93,28 @@ def notify_task(event: str, identifiers: list[str]):
         case EventNotification.variant_update_suggestion_rejected:
             variant_update_suggestion_event(accepted=False, identifiers=identifiers)
         case EventNotification.variant_published | EventNotification.variant_updated:
-            plural = 's' if len(identifiers) > 1 else ''
-            verb = 'have' if len(identifiers) > 1 else 'has'
-            webhook_text = f'The following combo{plural} {verb} been ' + ('added to the site' if event == EventNotification.variant_published else 'updated') + ':\n'
             variants: list[Variant] = list(Variant.objects.filter(pk__in=identifiers))
             if variants:
-                for variant in variants:
-                    text = f'[{variant.name}](<{variant.spellbook_link(raw=True)}>)'
-                    if variant.spoiler:
-                        text = f'||{text}||'
-                    webhook_text += text + '\n'
-                discord_webhook(webhook_text)
+                change = 'added to the site' if event == EventNotification.variant_published else 'updated'
+                ok_text = variants_text('combo', change, [variant for variant in variants if variant.status != Variant.Status.EXAMPLE])
+                example_text = variants_text('example combo', change, [variant for variant in variants if variant.status == Variant.Status.EXAMPLE])
+                discord_webhook(ok_text + example_text)
             else:
                 logger.error('No variants found')
+
+
+def variants_text(label: str, change: str, variants: list[Variant]) -> str:
+    if not variants:
+        return ''
+    plural = 's' if len(variants) > 1 else ''
+    verb = 'have' if len(variants) > 1 else 'has'
+    text = f'The following {label}{plural} {verb} been {change}:\n'
+    for variant in variants:
+        line = f'[{variant.name}](<{variant.spellbook_link(raw=True)}>)'
+        if variant.spoiler:
+            line = f'||{line}||'
+        text += line + '\n'
+    return text
 
 
 class EventNotification:

@@ -9,7 +9,7 @@ from django.tasks import TaskResult, TaskResultStatus
 from multiprocessing_utils import split_into_chunks
 from spellbook.models import Combo, SaltVote, Variant, VariantAlias, recompute_all_counts
 from constants import VARIANTS_FILE_NAME
-from spellbook.tasks import combo_of_the_day_task, generate_variants_task, export_variants_task, update_variants_task
+from spellbook.tasks import combo_of_the_day_task, generate_variants_task, export_variants_task, update_variants_task, notify_task, EventNotification
 from spellbook.tasks.export_variants import build_document, export_variants_chunk, export_variant_aliases_chunk
 from website.models import COMBO_OF_THE_DAY_PROPERTY, WebsiteProperty
 from .testing import SpellbookTestCaseWithSeeding
@@ -152,6 +152,28 @@ class TasksTest(SpellbookTestCaseWithSeeding):
         # The only meaningful test is to check that discord utils are available
         import text_utils
         text_utils.discord_chunk('test')
+
+    def test_notify_variants(self):
+        super().generate_and_publish_variants()
+        first, second, example = Variant.objects.order_by('id')[:3]
+        Variant.objects.filter(pk__in=[first.pk, second.pk]).update(status=Variant.Status.OK, spoiler=False)
+        Variant.objects.filter(pk=example.pk).update(status=Variant.Status.EXAMPLE, spoiler=False)
+
+        def line(variant: Variant):
+            return f'[{variant.name}](<{variant.spellbook_link(raw=True)}>)\n'
+        with patch('spellbook.tasks.notify.discord_webhook') as webhook:
+            result: TaskResult = notify_task.enqueue(event=EventNotification.variant_published, identifiers=[first.id, second.id, example.id])
+            self.assertEqual(result.status, TaskResultStatus.SUCCESSFUL)
+            webhook.assert_called_once()
+            text: str = webhook.call_args.args[0]
+            self.assertTrue(text.startswith('The following combos have been added to the site:\n'))
+            self.assertIn(line(first), text)
+            self.assertIn(line(second), text)
+            self.assertTrue(text.endswith('The following example combo has been added to the site:\n' + line(example)))
+        with patch('spellbook.tasks.notify.discord_webhook') as webhook:
+            result = notify_task.enqueue(event=EventNotification.variant_updated, identifiers=[example.id])
+            self.assertEqual(result.status, TaskResultStatus.SUCCESSFUL)
+            webhook.assert_called_once_with('The following example combo has been updated:\n' + line(example))
 
     def test_combo_of_the_day(self):
         super().generate_and_publish_variants()

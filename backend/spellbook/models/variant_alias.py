@@ -5,12 +5,12 @@ from .utils import recipe
 
 
 def no_variant_with_this_id(value: str):
-    if Variant.objects.filter(id=value).exists():
+    if Variant.objects.filter(pk=value).exists():
         raise ValidationError(f'Variant with id {value} exists. An alias cannot have the same id as a variant.')
 
 
 class VariantAlias(models.Model):
-    id = models.CharField(max_length=Variant._meta.get_field('id').max_length, primary_key=True, validators=[no_variant_with_this_id], verbose_name='ID')  # pyright: ignore[reportAttributeAccessIssue]
+    id = models.CharField(max_length=Variant._meta.pk.max_length, primary_key=True, validators=[no_variant_with_this_id], verbose_name='ID')  # pyright: ignore[reportAttributeAccessIssue]
     variant = models.ForeignKey(to=Variant, on_delete=models.SET_NULL, null=True, blank=True, related_name='aliases', verbose_name='redirects to')
     variant_id: str
     description = models.TextField(blank=True)
@@ -24,5 +24,5 @@ class VariantAlias(models.Model):
 
     def __str__(self):
         if self.variant_id:
-            return f'Variant alias: {recipe([self.id], [self.variant_id])}'
-        return f'Variant alias (dangling): {self.id}'
+            return f'Variant alias: {recipe([self.pk], [self.variant_id])}'
+        return f'Variant alias (dangling): {self.pk}'

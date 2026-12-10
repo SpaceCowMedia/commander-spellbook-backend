@@ -56,17 +56,17 @@ def variant_update_suggestion_event(accepted: bool, identifiers: list[str]):
                     suggestion_name = 'no particular variant'
                 case 1:
                     variant: Variant = Variant.objects.filter(variant_update_suggestions__suggestion=variant_update_suggestion).first()  # type: ignore
-                    suggestion_name = f'variant [{variant.id}](<{variant.spellbook_link(raw=True)}>)'
+                    suggestion_name = f'variant [{variant.pk}](<{variant.spellbook_link(raw=True)}>)'
                 case _ if variants_count <= 3:
-                    variants = list[str](f'[{variant.id}](<{variant.spellbook_link(raw=True)}>)' for variant in Variant.objects.filter(variant_update_suggestions__suggestion=variant_update_suggestion))
+                    variants = list[str](f'[{variant.pk}](<{variant.spellbook_link(raw=True)}>)' for variant in Variant.objects.filter(variant_update_suggestions__suggestion=variant_update_suggestion))
                     suggestion_name = f'variants {', '.join(variants[:-1])} and {variants[-1]}'
                 case _:
                     suggestion_name = f'{variants_count} variants'
             past_tense = 'accepted' if accepted else 'rejected'
             if discord_account:
-                webhook_text += f'<@{discord_account.uid}>, your update suggestion #{variant_update_suggestion.id} for {suggestion_name} has been **{past_tense}**'
+                webhook_text += f'<@{discord_account.uid}>, your update suggestion #{variant_update_suggestion.pk} for {suggestion_name} has been **{past_tense}**'
             else:
-                webhook_text += f'The update suggestion #{variant_update_suggestion.id} from {escape_markdown(author.username)} for {suggestion_name} has been **{past_tense}**'
+                webhook_text += f'The update suggestion #{variant_update_suggestion.pk} from {escape_markdown(author.username)} for {suggestion_name} has been **{past_tense}**'
             if variant_update_suggestion.notes:
                 webhook_text += f', with the following note: _{escape_markdown(variant_update_suggestion.notes)}_'
             else:

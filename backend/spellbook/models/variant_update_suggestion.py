@@ -26,9 +26,9 @@ class VariantUpdateSuggestion(Suggestion):
     def __str__(self) -> str:
         issue = self.issue or ''
         issue_message = issue[:40] + ('...' if len(issue) > 40 else '')
-        if self.id is None:
+        if self.pk is None:
             return f'New Update Suggestion: "{issue_message}"'
-        return f'Update Suggestion #{self.id}: {issue_message}'
+        return f'Update Suggestion #{self.pk}: {issue_message}'
 
     @classmethod
     def validate(cls, variants: list[str]):

@@ -52,8 +52,8 @@ def update_variants(variants: list[Variant], edhrec: dict[str, dict]):
     for variant in variants:
         updated = False
         # Update with EDHREC data
-        if variant.id in edhrec:
-            variant_data = edhrec[variant.id]
+        if variant.pk in edhrec:
+            variant_data = edhrec[variant.pk]
             if variant.popularity != variant_data['popularity']:
                 variant.popularity = variant_data['popularity']
                 updated = True

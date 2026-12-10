@@ -29,7 +29,7 @@ class VariantUpdateSuggestionAdminForm(SpellbookAdminForm):
 @action(description='Mark selected suggestions as REJECTED')
 def set_rejected(modeladmin, request, queryset):
     queryset.update(status=VariantUpdateSuggestion.Status.REJECTED, updated=timezone.now())
-    ids = queryset.exclude(suggested_by=request.user).values_list('id', flat=True)
+    ids = queryset.exclude(suggested_by=request.user).values_list('pk', flat=True)
     if ids:
         notify_task.enqueue(
             event=EventNotification.variant_update_suggestion_rejected,
@@ -40,7 +40,7 @@ def set_rejected(modeladmin, request, queryset):
 @action(description='Mark selected suggestions as ACCEPTED')
 def set_accepted(modeladmin, request, queryset):
     queryset.update(status=VariantUpdateSuggestion.Status.ACCEPTED, updated=timezone.now())
-    ids = queryset.exclude(suggested_by=request.user).values_list('id', flat=True)
+    ids = queryset.exclude(suggested_by=request.user).values_list('pk', flat=True)
     if ids:
         notify_task.enqueue(
             event=EventNotification.variant_update_suggestion_accepted,
@@ -96,12 +96,12 @@ class VariantUpdateSuggestionAdmin(SpellbookModelAdmin):
                     case VariantUpdateSuggestion.Status.ACCEPTED:
                         notify_task.enqueue(
                             event='variant_update_suggestion_accepted',
-                            identifiers=[str(new_object.id)],
+                            identifiers=[str(new_object.pk)],
                         )
                     case VariantUpdateSuggestion.Status.REJECTED:
                         notify_task.enqueue(
                             event='variant_update_suggestion_rejected',
-                            identifiers=[str(new_object.id)],
+                            identifiers=[str(new_object.pk)],
                         )
         return new_object
 

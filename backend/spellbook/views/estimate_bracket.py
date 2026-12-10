@@ -80,7 +80,7 @@ class EstimateBracketView(DecklistAPIView):
         variant_id_list = find_variants(deck, missing=0)
         variants_query = Variant.recipes_prefetched \
             .filter(status__in=Variant.public_statuses()) \
-            .filter(id__in=variant_id_list)
+            .filter(pk__in=variant_id_list)
         included_variants = [(v, v.get_recipe()) for v in variants_query]
         if commanders is not None:
             # a combo that needs another commander is only included by changing commanders

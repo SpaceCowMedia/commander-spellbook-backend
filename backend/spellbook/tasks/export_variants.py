@@ -222,9 +222,9 @@ def export_variants(
 ) -> int:
     workers = resolve_workers()
     progress(0)
-    preview_ids = list(Variant.objects.filter(status__in=Variant.preview_statuses()).values_list('id', flat=True))
-    public_ids = list(Variant.objects.filter(status__in=Variant.public_statuses()).values_list('id', flat=True))
-    aliases_ids = list(VariantAliasViewSet.queryset.values_list('id', flat=True))
+    preview_ids = list(Variant.objects.filter(status__in=Variant.preview_statuses()).values_list('pk', flat=True))
+    public_ids = list(Variant.objects.filter(status__in=Variant.public_statuses()).values_list('pk', flat=True))
+    aliases_ids = list(VariantAliasViewSet.queryset.values_list('pk', flat=True))
     total = (len(preview_ids) + len(public_ids) + len(aliases_ids)) or 1
     processed = 0
 

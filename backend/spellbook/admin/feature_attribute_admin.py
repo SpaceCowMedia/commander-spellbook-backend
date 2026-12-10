@@ -99,6 +99,6 @@ def merge_feature_attribute(from_obj: FeatureAttribute, to_obj: FeatureAttribute
         (FeatureNeededInCombo.all_of_attributes.through, 'all_of_attributes'),
         (FeatureNeededInCombo.none_of_attributes.through, 'none_of_attributes'),
     ):
-        through.objects.filter(featureattribute_id=from_obj.id, **{f'featureneededincombo__{field}': to_obj.id}).delete()
-        through.objects.filter(featureattribute_id=from_obj.id).update(featureattribute_id=to_obj.id)
+        through.objects.filter(featureattribute_id=from_obj.pk, **{f'featureneededincombo__{field}': to_obj.pk}).delete()
+        through.objects.filter(featureattribute_id=from_obj.pk).update(featureattribute_id=to_obj.pk)
     replace_attribute_references(to_obj, from_obj.name)

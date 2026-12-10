@@ -291,9 +291,9 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
     def get_recipe(self) -> 'Variant.Recipe':
         cards: dict[int, Card] = {c.number: c for c in self.uses.all() if c.number is not None}
         civs = [(civ, cards[civ.card_id]) for civ in self.cardinvariant_set.all()]
-        templates: dict[int, Template] = {t.id: t for t in self.requires.all()}
+        templates: dict[int, Template] = {t.pk: t for t in self.requires.all()}
         tivs = [(tiv, templates[tiv.template_id]) for tiv in self.templateinvariant_set.all()]
-        features: dict[int, Feature] = {f.id: f for f in self.produces.all()}
+        features: dict[int, Feature] = {f.pk: f for f in self.produces.all()}
         fpbvs = [(fp, features[fp.feature_id]) for fp in self.featureproducedbyvariant_set.all()]
         return Variant.Recipe(civs, tivs, fpbvs)
 
@@ -383,7 +383,7 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
         return old_values != new_values
 
     def spellbook_link(self, raw=False):
-        path = f'combo/{self.id}'
+        path = f'combo/{self.pk}'
         link = 'https://commanderspellbook.com/' + path
         if raw:
             return link

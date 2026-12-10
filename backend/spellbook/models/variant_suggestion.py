@@ -75,8 +75,8 @@ class VariantSuggestion(Recipe, Suggestion):
         template_entities = list(Template.objects.filter(name__in=templates))
         card_numbers = [card.number for card in card_entities if card.number is not None]
         if len(card_numbers) == len(cards) and len(template_entities) == len(templates):
-            variant_id = id_from_cards_and_templates_ids(card_numbers, [template.id for template in template_entities])
-            if Variant.objects.filter(id=variant_id).exists():
+            variant_id = id_from_cards_and_templates_ids(card_numbers, [template.pk for template in template_entities])
+            if Variant.objects.filter(pk=variant_id).exists():
                 raise ValidationError('This combo already exists.')
         q = VariantSuggestion.objects \
             .annotate(

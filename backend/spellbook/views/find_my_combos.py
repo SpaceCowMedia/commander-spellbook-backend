@@ -111,7 +111,7 @@ class FindMyCombosView(DecklistAPIView):
         variant_id_list = find_variants(deck)
         viewset = VariantViewSet()
         viewset.setup(self.request)
-        variants_query = viewset.filter_queryset(viewset.get_queryset().filter(id__in=variant_id_list))
+        variants_query = viewset.filter_queryset(viewset.get_queryset().filter(pk__in=variant_id_list))
         paginator = self.pagination_class()
         paginator.max_limit = 1000  # type: ignore
         paginator.default_limit = 1000

@@ -475,7 +475,7 @@ class ComboAdmin(ReferencesAutocompleteMixin, SpellbookModelAdmin):
 
     def get_formset_kwargs(self, request: HttpRequest, obj: Any, inline: InlineModelAdmin, prefix: str) -> dict[str, Any]:
         formset_kwargs = super().get_formset_kwargs(request, obj, inline, prefix)
-        if not obj.id and hasattr(request, 'from_suggestion') and request.from_suggestion is not None:  # type: ignore
+        if not obj.pk and hasattr(request, 'from_suggestion') and request.from_suggestion is not None:  # type: ignore
             initial: list = formset_kwargs.setdefault('initial', [])
             if isinstance(inline, CardInComboAdminInline):
                 suggestion_name_to_card_id: dict[str, Any] = {name: c.number for name, c in request.from_suggestion.uses_dict.items()}  # type: ignore
@@ -523,12 +523,12 @@ class ComboAdmin(ReferencesAutocompleteMixin, SpellbookModelAdmin):
                         initial.append({
                             'feature': suggestion_name_to_feature_id[suggested_feature],
                         })
-        if not obj.id and hasattr(request, 'parent_feature') and request.parent_feature is not None and isinstance(inline, FeatureNeededInComboAdminInline):  # type: ignore
+        if not obj.pk and hasattr(request, 'parent_feature') and request.parent_feature is not None and isinstance(inline, FeatureNeededInComboAdminInline):  # type: ignore
             initial = formset_kwargs.setdefault('initial', [])
             initial.append({
                 'feature': request.parent_feature.pk,  # type: ignore
             })
-        if not obj.id and hasattr(request, 'child_feature') and request.child_feature is not None and isinstance(inline, FeatureProducedInComboAdminInline):  # type: ignore
+        if not obj.pk and hasattr(request, 'child_feature') and request.child_feature is not None and isinstance(inline, FeatureProducedInComboAdminInline):  # type: ignore
             initial = formset_kwargs.setdefault('initial', [])
             initial.append({
                 'feature': request.child_feature.pk,  # type: ignore
@@ -705,7 +705,7 @@ class ComboAdmin(ReferencesAutocompleteMixin, SpellbookModelAdmin):
     @object_tool(shown_for=lambda combo: combo.status == Combo.Status.GENERATOR)
     @action(description='Generate variants for this combo', description_plural='Generate variants for selected combos', location=[ActionLocation.CHANGE_FORM, ActionLocation.CHANGE_LIST])  # type: ignore[call-overload]
     def generate_variants(self, request: HttpRequest, queryset: QuerySet[Combo]) -> HttpResponse | None:
-        statuses = dict(queryset.order_by('id').values_list('id', 'status'))
+        statuses = dict(queryset.order_by('pk').values_list('pk', 'status'))
         generators = [id for id, status in statuses.items() if status == Combo.Status.GENERATOR]
         skipped = [id for id, status in statuses.items() if status != Combo.Status.GENERATOR]
         if skipped:

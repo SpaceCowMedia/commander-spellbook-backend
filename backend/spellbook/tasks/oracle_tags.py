@@ -12,11 +12,11 @@ def update_oracle_tags(scryfall: Scryfall) -> tuple[int, int]:
     between one sync and the next while the joins number in the hundreds of thousands.'''
     OracleTag.objects.bulk_create(
         [
-            OracleTag(id=tag['id'], slug=tag['slug'], label=tag.get('label') or '', description=tag.get('description') or '')
+            OracleTag(pk=tag['id'], slug=tag['slug'], label=tag.get('label') or '', description=tag.get('description') or '')
             for tag in scryfall.tags
         ],
         update_conflicts=True,
-        unique_fields=['id'],
+        unique_fields=['pk'],
         update_fields=['slug', 'label', 'description'],
         batch_size=DEFAULT_BATCH_SIZE,
     )

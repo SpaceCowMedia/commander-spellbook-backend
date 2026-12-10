@@ -36,7 +36,7 @@ class CardInVariantAdminInline(IngredientAdmin):
     def card_name(self, instance):
         card = instance.card
         html = '<a href="{}" class="card-name">{}</a>'
-        return format_html(html, reverse('admin:spellbook_card_change', args=(card.id,)), card.name)
+        return format_html(html, reverse('admin:spellbook_card_change', args=(card.pk,)), card.name)
 
 
 class TemplateInVariantAdminInline(IngredientAdmin):
@@ -93,12 +93,12 @@ def set_status(request, queryset, status: Variant.Status):
         if unpublished:
             notify_task.enqueue(
                 event='variant_published',
-                identifiers=[str(variant.id) for variant in unpublished],
+                identifiers=[str(variant.pk) for variant in unpublished],
             )
         if published:
             notify_task.enqueue(
                 event='variant_updated',
-                identifiers=[str(variant.id) for variant in published],
+                identifiers=[str(variant.pk) for variant in published],
             )
 
 
@@ -158,7 +158,7 @@ class VariantAdmin(SpellbookModelAdmin):
     list_filter = ['status', CardCountListFilter, IdentityFilter, 'legal_commander', 'spoiler']
     list_display = ['name', 'id', 'status', 'identity', 'updated', 'created']
     actions = [status_action(status) for status in Variant.Status]
-    search_fields = ['id']
+    search_fields = ['pk']
     search_help_text = 'You can search variants using the usual Commander Spellbook query syntax.'
 
     @admin.display(description='produces')
@@ -170,27 +170,27 @@ class VariantAdmin(SpellbookModelAdmin):
         ]
         format_for_each = '{}<br>'
         html = f'<a href="{{}}">{format_for_each * len(features)}</a>'
-        return format_html(html, reverse('admin:spellbook_feature_changelist') + '?' + urlencode({'produced_by_variants__id': str(obj.id)}), *features)
+        return format_html(html, reverse('admin:spellbook_feature_changelist') + '?' + urlencode({'produced_by_variants__id': str(obj.pk)}), *features)
 
     @admin.display(description='of')
     def of_link(self, obj):
         combos = list(obj.of.all())
         format_for_each = '{}<br>'
         html = f'<a href="{{}}">{format_for_each * len(combos)}</a>'
-        return format_html(html, reverse('admin:spellbook_combo_changelist') + '?' + urlencode({'variants__id': str(obj.id)}), *combos)
+        return format_html(html, reverse('admin:spellbook_combo_changelist') + '?' + urlencode({'variants__id': str(obj.pk)}), *combos)
 
     @admin.display(description='includes')
     def includes_link(self, obj):
         combos = list(obj.includes.all())
         format_for_each = '{}<br>'
         html = f'<a href="{{}}">{format_for_each * len(combos)}</a>'
-        return format_html(html, reverse('admin:spellbook_combo_changelist') + '?' + urlencode({'included_in_variants__id': str(obj.id)}), *combos)
+        return format_html(html, reverse('admin:spellbook_combo_changelist') + '?' + urlencode({'included_in_variants__id': str(obj.pk)}), *combos)
 
     def get_inlines(self, request, obj: Variant | None = None):
         inlines: list = []
-        if obj is None or obj.id is None or obj.uses.exists():
+        if obj is None or obj.pk is None or obj.uses.exists():
             inlines.append(CardInVariantAdminInline)
-        if obj is None or obj.id is None or obj.requires.exists():
+        if obj is None or obj.pk is None or obj.requires.exists():
             inlines.append(TemplateInVariantAdminInline)
         return inlines
 
@@ -251,13 +251,13 @@ class VariantAdmin(SpellbookModelAdmin):
                 if variant.published:
                     notify_task.enqueue(
                         event='variant_updated',
-                        identifiers=[str(variant.id)],
+                        identifiers=[str(variant.pk)],
                     )
                 else:
                     variant.published = True
                     notify_task.enqueue(
                         event='variant_published',
-                        identifiers=[str(variant.id)],
+                        identifiers=[str(variant.pk)],
                     )
         # Feature: update serialized JSON when variant is edited
         # effectively resulting in a real time update of the variant

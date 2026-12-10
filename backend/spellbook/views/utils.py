@@ -75,7 +75,7 @@ class Deck:
         holds a card that query found.'''
         quantity_by_card_id = [(card.pk, quantity) for card, quantity in self.cards.items()]
         template_id_list = Template.objects \
-            .values('id') \
+            .values('pk') \
             .annotate(
                 quantity_in_deck=Coalesce(
                     Sum(quantity_in_deck('templatematch__card_id', quantity_by_card_id)),
@@ -85,7 +85,7 @@ class Deck:
             .filter(
                 quantity_in_deck__gte=1,
             ) \
-            .values_list('id', 'quantity_in_deck')
+            .values_list('pk', 'quantity_in_deck')
         return FrozenMultiset[int]({template_id: quantity for template_id, quantity in template_id_list})
 
 

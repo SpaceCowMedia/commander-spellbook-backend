@@ -115,7 +115,7 @@ class AttributesForm(SpellbookAdminForm):
         texts = self.cleaned_data.get('attribute_texts')
         if texts is None or texts == self.stored_attributes:
             return
-        attributes = dict(FeatureAttribute.objects.filter(name__in=texts).values_list('name', 'id'))
+        attributes = dict(FeatureAttribute.objects.filter(name__in=texts).values_list('name', 'pk'))
         rows = self.instance.attributes.through.objects
         rows.filter(producer=self.instance).exclude(attribute_id__in=attributes.values()).delete()
         for name, text in texts.items():

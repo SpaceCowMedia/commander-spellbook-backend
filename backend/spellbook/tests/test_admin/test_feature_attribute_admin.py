@@ -423,3 +423,17 @@ class FeatureAttributeAdminUsageCountTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()['results'])
         self.assertFalse([query['sql'] for query in queries if 'UNION' in query['sql']])
+
+    def test_the_autocomplete_lists_once_each_attribute_of_the_selected_feature(self):
+        feature = Feature.objects.get(name='Keyed Feature')
+        for term in ('', 'eff'):
+            with self.subTest(term=term):
+                response = self.client.get(reverse('admin:autocomplete'), query_params={  # type: ignore
+                    'app_label': 'spellbook',
+                    'model_name': 'featureneededincombo',
+                    'field_name': 'any_of_attributes',
+                    'feature_id': feature.pk,
+                    'term': term,
+                })
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual([result['text'] for result in response.json()['results']], ['effect'])

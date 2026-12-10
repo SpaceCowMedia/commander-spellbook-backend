@@ -1,5 +1,5 @@
 from django.contrib import admin
-from django.db.models import OuterRef, Prefetch, Q, QuerySet, Subquery
+from django.db.models import Exists, OuterRef, Prefetch, Q, QuerySet, Subquery
 from django.http import HttpRequest
 from spellbook.models import Card, FeatureAttribute, Combo, FeatureNeededInCombo, FeatureOfCardAttribute, FeatureProducedInCombo, FeatureProducedInComboAttribute, replace_attribute_references
 from .utils import MergeableModelAdmin, SpellbookAdminForm, count_subquery
@@ -68,7 +68,7 @@ class FeatureAttributeAdmin(MergeableModelAdmin):
         if feature_id is not None:
             try:
                 queryset = queryset.filter(
-                    Q(name__iexact=search_term) | Q(used_as_attribute_in_featureofcard__feature_id=feature_id) | Q(used_as_attribute_in_featureproducedincombo__feature_id=feature_id),
+                    Q(name__iexact=search_term) | Exists(FeatureOfCardAttribute.objects.filter(attribute_id=OuterRef('pk'), producer__feature_id=feature_id)) | Exists(FeatureProducedInComboAttribute.objects.filter(attribute_id=OuterRef('pk'), producer__feature_id=feature_id)),
                 )
             except ValueError:
                 pass

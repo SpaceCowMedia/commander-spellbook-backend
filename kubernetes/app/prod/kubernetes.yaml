@@ -14,6 +14,12 @@ spec:
     metadata:
       labels:
         app: spellbook-api
+      # Opts out of the CloudWatch add-on's auto-instrumentation, whose glibc build fails to load on the Alpine image
+      annotations:
+        instrumentation.opentelemetry.io/inject-python: "false"
+        instrumentation.opentelemetry.io/inject-java: "false"
+        instrumentation.opentelemetry.io/inject-nodejs: "false"
+        instrumentation.opentelemetry.io/inject-dotnet: "false"
     spec:
       serviceAccountName: app-service-account
       containers:
@@ -46,6 +52,8 @@ spec:
             initialDelaySeconds: 40
             periodSeconds: 20
             timeoutSeconds: 10
+            # Two minutes of busy threads before a restart, which would cut off every request in flight
+            failureThreshold: 6
           env:
             - name: SECRET_KEY
               valueFrom:

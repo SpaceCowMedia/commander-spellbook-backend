@@ -269,6 +269,7 @@ class VariantAdmin(SpellbookModelAdmin):
     def lookup_allowed(self, lookup: str, value: str, request) -> bool:
         if lookup in (
             'generated_by__id',
+            'uses__id',
             'of__id',
             'includes__id',
         ):

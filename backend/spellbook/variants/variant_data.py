@@ -153,6 +153,8 @@ class Data:
             x = self.combo_to_produced_features.get(i.combo_id)
             if x is not None:
                 x.append(i)
+        for i in self.combo_to_produced_features.values():
+            i.sort(key=lambda fpic: fpic.id)
         self.combo_to_needed_features = {c.id: list[FeatureNeededInCombo]() for c in combos}
         for i in featureneededincombos:
             x = self.combo_to_needed_features.get(i.combo_id)

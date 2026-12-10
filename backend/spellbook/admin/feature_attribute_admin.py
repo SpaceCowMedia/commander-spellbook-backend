@@ -1,8 +1,8 @@
 from django.contrib import admin
-from django.db.models import Prefetch, Q, QuerySet
+from django.db.models import OuterRef, Prefetch, Q, QuerySet, Subquery
 from django.http import HttpRequest
 from spellbook.models import Card, FeatureAttribute, Combo, FeatureNeededInCombo, FeatureOfCardAttribute, FeatureProducedInCombo, FeatureProducedInComboAttribute, replace_attribute_references
-from .utils import MergeableModelAdmin, SpellbookAdminForm
+from .utils import MergeableModelAdmin, SpellbookAdminForm, count_subquery
 
 
 class FeatureAttributeForm(SpellbookAdminForm):
@@ -39,7 +39,29 @@ class FeatureAttributeAdmin(MergeableModelAdmin):
         '=pk',
         'name',
     ]
-    list_display = ['name', 'id']
+    list_display = ['name', 'id', 'used_in_combos_count', 'used_in_cards_count']
+
+    def get_changelist_queryset(self, request: HttpRequest, queryset: QuerySet[FeatureAttribute]) -> QuerySet[FeatureAttribute]:
+        '''Counts what the change form lists, the combos and the cards using the attribute, the combos through the union
+        of the rows using it, each of which is found through the index of its attribute.'''
+        attribute = OuterRef(OuterRef('pk'))
+        needing = [
+            matcher.through.objects.filter(featureattribute_id=attribute).values('featureneededincombo__combo_id')
+            for matcher in (FeatureNeededInCombo.any_of_attributes, FeatureNeededInCombo.all_of_attributes, FeatureNeededInCombo.none_of_attributes)
+        ]
+        producing = FeatureProducedInComboAttribute.objects.filter(attribute_id=attribute).values('producer__combo_id')
+        return queryset.annotate(
+            used_in_combos_count=count_subquery(Combo.objects.filter(pk__in=Subquery(needing[0].union(*needing[1:], producing, all=True)))),
+            used_in_cards_count=count_subquery(FeatureOfCardAttribute.objects.filter(attribute_id=OuterRef('pk')), 'producer__card_id'),
+        )
+
+    @admin.display(description='Used in combos', ordering='used_in_combos_count')
+    def used_in_combos_count(self, obj) -> int:
+        return obj.used_in_combos_count
+
+    @admin.display(description='Used in cards', ordering='used_in_cards_count')
+    def used_in_cards_count(self, obj) -> int:
+        return obj.used_in_cards_count
 
     def get_search_results(self, request: HttpRequest, queryset: QuerySet[FeatureAttribute], search_term: str):
         feature_id = request.GET.get('feature_id')

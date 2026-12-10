@@ -1,6 +1,8 @@
 import json
 from django.contrib.admin.utils import quote
 from django.core.exceptions import ValidationError
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from spellbook.admin.feature_attribute_admin import merge_feature_attribute
 from spellbook.models import CardInCombo, Combo, Feature, FeatureAttribute, FeatureNeededInCombo, FeatureOfCard, FeatureProducedInCombo, ZoneLocation
@@ -365,3 +367,59 @@ class FeatureAttributeAdminTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(FeatureAttribute.objects.filter(pk=attribute.pk).exists())
         self.assertContains(response, 'Cannot merge a feature attribute into itself.')
+
+
+class FeatureAttributeAdminUsageCountTests(SpellbookTestCaseWithSeeding):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+        self.attribute = FeatureAttribute.objects.create(name='effect')
+        self.unused = FeatureAttribute.objects.create(name='unused')
+        feature = Feature.objects.create(name='Keyed Feature')
+        needing_and_producing = Combo.objects.create(status=Combo.Status.UTILITY)
+        FeatureNeededInCombo.objects.create(combo=needing_and_producing, feature=feature, order=1, zone_locations=ZoneLocation.BATTLEFIELD).any_of_attributes.add(self.attribute)
+        FeatureNeededInCombo.objects.create(combo=needing_and_producing, feature=Feature.objects.create(name='Other Feature'), order=2, zone_locations=ZoneLocation.BATTLEFIELD).none_of_attributes.add(self.attribute)
+        FeatureProducedInCombo.objects.create(combo=needing_and_producing, feature=feature).attributes.add(self.attribute)
+        producing = Combo.objects.create(status=Combo.Status.UTILITY)
+        FeatureProducedInCombo.objects.create(combo=producing, feature=feature).attributes.add(self.attribute)
+        for _ in range(2):
+            FeatureOfCard.objects.create(card_id=self.c1_id, feature=feature, zone_locations=ZoneLocation.BATTLEFIELD).attributes.add(self.attribute)
+
+    def listed_counts(self, **query_params) -> list[tuple[int, int, int]]:
+        response = self.client.get(reverse('admin:spellbook_featureattribute_changelist'), query_params=query_params)  # type: ignore
+        self.assertEqual(response.status_code, 200)
+        return [(attribute.id, attribute.used_in_combos_count, attribute.used_in_cards_count) for attribute in response.context['cl'].result_list]
+
+    def test_the_changelist_counts_the_combos_and_cards_the_change_form_lists(self):
+        listed = self.listed_counts()
+        self.assertEqual(len(listed), FeatureAttribute.objects.count())
+        for attribute_id, combos, cards in listed:
+            with self.subTest(attribute=attribute_id):
+                form = self.client.get(reverse('admin:spellbook_featureattribute_change', args=[attribute_id])).context['adminform'].form
+                self.assertEqual(combos, form.used_in_combos().count())
+                self.assertEqual(cards, form.used_in_cards().count())
+        counts = {attribute_id: (combos, cards) for attribute_id, combos, cards in listed}
+        self.assertEqual(counts[self.attribute.id], (2, 1))
+        self.assertEqual(counts[self.unused.id], (0, 0))
+
+    def test_the_changelist_sorts_by_each_count(self):
+        for column, index in (('3', 1), ('4', 2)):
+            with self.subTest(column=column):
+                counts = [row[index] for row in self.listed_counts(o=f'-{column}')]
+                self.assertEqual(counts, sorted(counts, reverse=True))
+                self.assertGreater(counts[0], counts[-1])
+
+    def test_the_changelist_counts_the_searched_attributes(self):
+        self.assertEqual(self.listed_counts(q='effect'), [(self.attribute.id, 2, 1)])
+
+    def test_the_autocomplete_does_not_count_the_usages(self):
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse('admin:autocomplete'), query_params={  # type: ignore
+                'app_label': 'spellbook',
+                'model_name': 'featureofcardattribute',
+                'field_name': 'attribute',
+                'term': 'e',
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['results'])
+        self.assertFalse([query['sql'] for query in queries if 'UNION' in query['sql']])

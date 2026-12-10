@@ -764,6 +764,55 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
             self.assertIn(c.comment, v.comment)
             self.assertIn(c.notes, v.notes)
 
+    def test_deleting_a_redundant_generator_of_new_variants_restores_them(self):
+        generate_variants()
+        kept: Combo = Combo.objects.alias(generated_count=Count('variants')).filter(generated_count__gt=1).first()  # type: ignore
+        redundant = Combo.objects.get(id=kept.id)
+        redundant.id = None
+        redundant.description = '<<<Redundant>>>'
+        redundant.save()
+        for rows in (kept.cardincombo_set, kept.templateincombo_set, kept.featureneededincombo_set, kept.featureproducedincombo_set, kept.featureremovedincombo_set):
+            for row in rows.all():
+                row.id = None
+                row.combo = redundant
+                row.save()
+        generate_variants()
+        new_ids, reviewed_id = list(kept.variants.values_list('id', flat=True)[1:]), kept.variants.values_list('id', flat=True)[0]
+        for variant in Variant.objects.filter(of=kept):
+            self.assertIn(redundant, variant.of.all())
+            self.assertIn(redundant.description, variant.description)
+        Variant.objects.filter(id=reviewed_id).update(status=Variant.Status.OK)
+        recompute_all_counts()
+        including = set(Variant.objects.filter(includes=redundant).exclude(id=reviewed_id).values_list('id', flat=True))
+        self.assertTrue(including.issuperset(new_ids))
+        redundant.delete()
+        self.assertEqual(Variant.objects.get(id=reviewed_id).status, Variant.Status.OK)
+        self.assertEqual(set(Variant.objects.filter(id__in=including).values_list('status', flat=True)), {Variant.Status.RESTORE})
+        added, restored, deleted = generate_variants()
+        self.assertEqual((added, restored, deleted), (0, len(including), 0))
+        for variant in Variant.objects.filter(id__in=including):
+            self.assertEqual(variant.status, Variant.Status.NEW)
+            self.assertNotIn(redundant.description, variant.description)
+        for variant in Variant.objects.filter(id__in=new_ids):
+            self.assertIn(kept.description, variant.description)
+        self.assertIn(redundant.description, Variant.objects.get(id=reviewed_id).description)
+
+    def test_a_new_combo_generating_a_new_variant_restores_it(self):
+        generate_variants()
+        variant: Variant = Variant.objects.first()  # type: ignore
+        combo = Combo.objects.create(mana_needed='{W}', status=Combo.Status.GENERATOR, allow_multiple_copies=True, allow_many_cards=True, description='<<<New combo>>>')
+        for i, used in enumerate(variant.cardinvariant_set.all(), start=1):
+            combo.cardincombo_set.create(card_id=used.card_id, order=i, quantity=used.quantity, zone_locations=ZoneLocation.BATTLEFIELD)
+        for i, required in enumerate(variant.templateinvariant_set.all(), start=1):
+            combo.templateincombo_set.create(template_id=required.template_id, order=i, quantity=required.quantity, zone_locations=ZoneLocation.BATTLEFIELD)
+        combo.produces.add(self.f1_id)
+        added, restored, deleted = generate_variants()
+        self.assertEqual((added, restored, deleted), (0, 1, 0))
+        variant.refresh_from_db()
+        self.assertIn(combo, variant.of.all())
+        self.assertIn(combo.description, variant.description)
+        self.assertEqual(generate_variants(), (0, 0, 0))
+
     def test_unwanted_text_with_combo(self):
         generate_variants()
         self.assertEqual(Variant.objects.count(), self.expected_variant_count)

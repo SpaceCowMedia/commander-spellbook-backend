@@ -1,6 +1,7 @@
 from typing import Any
 from django.contrib import admin, messages
 from django.contrib.admin import action
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.safestring import mark_safe
 from django.urls import reverse, path
@@ -9,7 +10,7 @@ from django.shortcuts import redirect
 from spellbook.models import VariantSuggestion, CardUsedInVariantSuggestion, TemplateRequiredInVariantSuggestion, FeatureProducedInVariantSuggestion
 from spellbook.tasks import notify_task, EventNotification
 from .ingredient_admin import OrderedIngredientAdmin
-from .utils import SpellbookModelAdmin, CardCountListFilter
+from .utils import SpellbookModelAdmin, CardCountListFilter, CustomFilter
 
 
 class CardUsedInVariantSuggestionAdminInline(OrderedIngredientAdmin):
@@ -36,6 +37,18 @@ class FeatureProducedInVariantAdminInline(admin.TabularInline):
     min_num = 1
     max_num = VariantSuggestion.max_features
     extra = 0
+
+
+class VariantOfFilter(CustomFilter):
+    title = 'is a variant of an existing combo'
+    parameter_name = 'has_variant_of'
+    data_type = bool
+
+    def lookups(self, request, model_admin):
+        return [(True, 'Yes'), (False, 'No')]
+
+    def filter(self, value: bool) -> Q:
+        return Q(variant_of__isnull=not value)
 
 
 @action(description='Mark selected suggestions as REJECTED')
@@ -75,7 +88,7 @@ class VariantSuggestionAdmin(SpellbookModelAdmin):
         ]}),
     ]
     inlines = [CardUsedInVariantSuggestionAdminInline, TemplateRequiredInVariantAdminInline, FeatureProducedInVariantAdminInline]
-    list_filter = ['status', CardCountListFilter, 'spoiler']
+    list_filter = ['status', VariantOfFilter, CardCountListFilter, 'spoiler']
     list_display = ['name', 'id', 'status', 'spoiler', 'updated', 'created']
     actions = [set_rejected]
     search_fields = [

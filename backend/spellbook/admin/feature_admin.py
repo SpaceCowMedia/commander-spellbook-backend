@@ -1,10 +1,10 @@
 from django.contrib import admin
-from django.db.models import QuerySet, Count, Q
+from django.db.models import F, OuterRef, QuerySet, Count, Q
 from django.http import HttpRequest
 from django.utils.html import format_html
 from spellbook.models import Feature, Combo, FeatureOfCard, FeatureNeededInCombo, FeatureProducedInCombo, FeatureRemovedInCombo, FeatureProducedByVariant, replace_feature_references
 from spellbook.models.scryfall import scryfall_link_for_query, scryfall_query_string_for_card_names, SCRYFALL_MAX_QUERY_LENGTH
-from .utils import MergeableModelAdmin, SpellbookAdminForm, CustomFilter
+from .utils import MergeableModelAdmin, SpellbookAdminForm, CustomFilter, count_subquery
 from .ingredient_admin import FeatureOfCardAdmin
 
 
@@ -138,16 +138,18 @@ class FeatureAdmin(MergeableModelAdmin):
                 return 'Query too long for generating a scryfall link with all cards producing this feature'
         return None
 
-    def get_queryset(self, request: HttpRequest) -> QuerySet[Feature]:
-        return super().get_queryset(request).annotate(
-            produced_by_count=Count('produced_by_variants', distinct=True) + Count('cards', distinct=True),
-        ).order_by(*Feature._meta.ordering or [])
+    def get_changelist_queryset(self, request: HttpRequest, queryset: QuerySet[Feature]) -> QuerySet[Feature]:
+        '''Counts each kind of producer on its own, as joining both multiplies the variants producing a feature by its cards.'''
+        return queryset.annotate(
+            produced_by_variants_count=count_subquery(FeatureProducedByVariant.objects.filter(feature_id=OuterRef('pk')), 'variant_id'),
+            produced_by_cards_count=count_subquery(FeatureOfCard.objects.filter(feature_id=OuterRef('pk')), 'card_id'),
+        )
 
-    @admin.display(description='Produced by variants or cards', ordering='produced_by_count')
+    @admin.display(description='Produced by variants or cards', ordering=F('produced_by_variants_count') + F('produced_by_cards_count'))
     def produced_by_count(self, obj: Feature):
         if obj.pk is None:
             return 0
-        return obj.produced_by_count  # type: ignore
+        return obj.produced_by_variants_count + obj.produced_by_cards_count  # type: ignore
 
     def merge_objects(self, from_obj: Feature, to_obj: Feature) -> None:
         merge_feature(from_obj, to_obj)

@@ -4,7 +4,7 @@ from itertools import islice
 from typing import Any, Callable, Iterable, Sequence
 from datetime import datetime
 from django.db import router
-from django.db.models import Model, TextField, DateTimeField, Count, Q, When, Case, Max
+from django.db.models import Model, TextField, DateTimeField, Count, F, Func, IntegerField, Q, When, Case, Max, Subquery
 from django.contrib import admin, messages
 from django.db.models.query import QuerySet
 from django.http import HttpRequest
@@ -175,11 +175,32 @@ class SpellbookAdminForm(ModelForm):
         return self.cleaned_data['scryfall_query']
 
 
+def count_subquery(queryset: QuerySet, field: str = 'pk') -> Subquery:
+    '''The number of distinct values of the field among the rows of the queryset, which is correlated to the outer one
+    through OuterRef, zero without rows. A bare subquery keeps a scored search grouping by the outer object alone,
+    where grouping by anything else would compute it for every match.'''
+    count = Func(F(field), template='COUNT(DISTINCT %(expressions)s)', output_field=IntegerField())
+    return Subquery(queryset.order_by().annotate(count=count).values('count'), output_field=IntegerField())
+
+
 class SpellbookAdminChangelist(ChangeList):
+    model_admin: 'SpellbookModelAdmin'
+
     def get_filters(self, request):
         filters = super().get_filters(request)
         self.extra_lookup_params = filters[2]
         return filters
+
+    def get_queryset(self, request, exclude_parameters=None):
+        if exclude_parameters is not None:
+            return super().get_queryset(request, exclude_parameters)
+        # The listed rows are ordered while being built from the root queryset, which the total count also reads
+        root_queryset = self.root_queryset
+        self.root_queryset = self.model_admin.get_changelist_queryset(request, root_queryset)
+        try:
+            return super().get_queryset(request, exclude_parameters)
+        finally:
+            self.root_queryset = root_queryset
 
 
 def local_datetime_display(field: DateTimeField):
@@ -363,6 +384,8 @@ class SpellbookModelAdmin(LocalDatetimeAdminMixin, SortableAdminBase, ModelAdmin
                     may_have_duplicates &= d
         if search_done and not request.GET.get(ORDER_VAR):
             result = self.sort_search_results(request, result, search_term, sub_terms)
+            # scoring aggregates the joined rows of each object into one, leaving no duplicates for a DISTINCT to remove
+            may_have_duplicates = False
         return result, search_done and may_have_duplicates
 
     def sort_search_results(self, request, queryset: QuerySet, search_term: str, sub_terms: list[str]) -> QuerySet:
@@ -408,6 +431,11 @@ class SpellbookModelAdmin(LocalDatetimeAdminMixin, SortableAdminBase, ModelAdmin
 
     def get_changelist(self, request, **kwargs: Any) -> type[ChangeList]:
         return SpellbookAdminChangelist
+
+    def get_changelist_queryset(self, request: HttpRequest, queryset: QuerySet) -> QuerySet:
+        '''Adds to the queryset what only the rows listed by the changelist need, such as the annotations its columns
+        show or sort by, which the autocomplete, the change form, the filter facets and the total count go without.'''
+        return queryset
 
     def get_object_tools(self, request: HttpRequest, obj: Model) -> list[ObjectTool]:
         field_name = self.action_form(auto_id=None, prefix=ActionLocation.CHANGE_FORM.value)['action'].html_name

@@ -2,6 +2,9 @@ import json
 import re
 from unittest.mock import patch
 from django.contrib.auth.models import Permission, User
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
 from ..testing import SpellbookTestCaseWithSeeding, curated_card, save_dictionary
 from spellbook.admin.feature_admin import FeatureAdmin, merge_feature
 from spellbook.admin.ingredient_admin import ATTRIBUTES_HELP, FeatureOfCardForm
@@ -357,6 +360,65 @@ class FeatureAdminTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'A card feature cannot reference features, since it needs none: [[Attributed Feature]].')
         self.assertFalse(feature.featureofcard_set.exists())
+
+
+class FeatureAdminProducedByCountTests(SpellbookTestCaseWithSeeding):
+    '''The seeded card c1 produces the feature f1 through two rows.'''
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.generate_variants()
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+
+    def listed_counts(self, **query_params) -> list[tuple[int, int]]:
+        response = self.client.get(reverse('admin:spellbook_feature_changelist'), query_params=query_params)  # type: ignore
+        self.assertEqual(response.status_code, 200)
+        return [(feature.id, feature.produced_by_variants_count + feature.produced_by_cards_count) for feature in response.context['cl'].result_list]
+
+    def test_the_changelist_counts_the_distinct_variants_and_cards_producing_each_feature(self):
+        self.assertEqual(FeatureOfCard.objects.filter(feature_id=self.f1_id, card_id=self.c1_id).count(), 2)
+        expected = {
+            feature.id: len(set(feature.produced_by_variants.values_list('id', flat=True))) + len(set(feature.cards.values_list('pk', flat=True)))
+            for feature in Feature.objects.all()
+        }
+        self.assertTrue(any(feature.produced_by_variants.exists() for feature in Feature.objects.all()))
+        self.assertEqual(dict(self.listed_counts()), expected)
+
+    def test_the_changelist_sorts_by_the_count(self):
+        counts = [count for _, count in self.listed_counts(o='-4')]
+        self.assertEqual(counts, sorted(counts, reverse=True))
+        self.assertGreater(counts[0], counts[-1])
+
+    def test_the_changelist_counts_the_searched_features(self):
+        self.assertEqual(self.listed_counts(q='FA'), [(self.f1_id, dict(self.listed_counts())[self.f1_id])])
+
+    def queries_counting_producers(self, url: str, **query_params) -> list[str]:
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(url, query_params=query_params)  # type: ignore
+        self.assertEqual(response.status_code, 200)
+        return [query['sql'] for query in queries if 'featureproducedbyvariant' in query['sql']]
+
+    def test_only_the_listed_rows_are_counted_and_not_the_facets_or_the_total(self):
+        self.assertEqual(len(self.queries_counting_producers(reverse('admin:spellbook_feature_changelist'), _facets='True')), 1)
+
+    def test_the_change_view_does_not_count_the_producers(self):
+        self.assertFalse(self.queries_counting_producers(reverse('admin:spellbook_feature_change', args=[self.f1_id])))
+
+    def test_the_autocomplete_does_not_count_the_producers(self):
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse('admin:autocomplete'), query_params={  # type: ignore
+                'app_label': 'spellbook',
+                'model_name': 'featureneededincombo',
+                'field_name': 'feature',
+                'term': 'f',
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['results'])
+        self.assertFalse([query['sql'] for query in queries if 'featureproducedbyvariant' in query['sql']])
 
 
 class FeatureAdminAttributePermissionsTests(SpellbookTestCaseWithSeeding):

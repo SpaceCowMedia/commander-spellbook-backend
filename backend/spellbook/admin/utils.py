@@ -16,7 +16,7 @@ from django.utils.formats import localize
 from django.core.validators import EMPTY_VALUES
 from django.forms import JSONField as JSONFormField, Media, Textarea
 from django.contrib.admin import ActionLocation, ModelAdmin, action
-from django.contrib.admin.utils import model_format_dict
+from django.contrib.admin.utils import lookup_spawns_duplicates, model_format_dict
 from django.utils.text import capfirst
 from django.contrib.admin.widgets import AutocompleteSelect
 from django.contrib.admin.options import IS_POPUP_VAR, TO_FIELD_VAR
@@ -290,7 +290,7 @@ class SpellbookModelAdmin(LocalDatetimeAdminMixin, SortableAdminBase, ModelAdmin
                     may_have_duplicates &= d
         if search_done and not request.GET.get(ORDER_VAR):
             result = self.sort_search_results(request, result, search_term, sub_terms)
-        return result, may_have_duplicates
+        return result, search_done and may_have_duplicates
 
     def sort_search_results(self, request, queryset: QuerySet, search_term: str, sub_terms: list[str]) -> QuerySet:
         cases: list[When] = []
@@ -422,19 +422,24 @@ class CustomFilter(admin.SimpleListFilter):
             return queryset
         if self.data_type is bool and value in ('True', 'False'):
             value = value == 'True'
-        return queryset.filter(self.filter(self.data_type(value))).distinct()
+        q = self.filter(self.data_type(value))
+        filtered = queryset.filter(q)
+        return filtered.distinct() if q_spawns_duplicates(queryset.model._meta, q) else filtered
 
     def filter(self, value: Any) -> Q:
         raise NotImplementedError()
 
     def get_facet_counts(self, pk_attname, filtered_qs):
-        counts = {}
-        for i, choice in enumerate(self.lookup_choices):
-            counts[f'{i}__c'] = Count(
-                pk_attname,
-                filter=self.filter(choice[0])
-            )
-        return counts
+        qs = [self.filter(choice[0]) for choice in self.lookup_choices]
+        distinct = any(q_spawns_duplicates(filtered_qs.model._meta, q) for q in qs)
+        return {f'{i}__c': Count(pk_attname, filter=q, distinct=distinct) for i, q in enumerate(qs)}
+
+
+def q_spawns_duplicates(opts, q: Q) -> bool:
+    return any(
+        q_spawns_duplicates(opts, child) if isinstance(child, Q) else isinstance(child, tuple) and lookup_spawns_duplicates(opts, child[0])
+        for child in q.children
+    )
 
 
 class IdentityFilter(CustomFilter):

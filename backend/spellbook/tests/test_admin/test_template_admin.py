@@ -1,5 +1,5 @@
 from django.urls import reverse
-from spellbook.models import Template
+from spellbook.models import Card, Template
 from ..testing import SpellbookTestCaseWithSeeding
 
 
@@ -43,3 +43,26 @@ class TemplateAdminTests(SpellbookTestCaseWithSeeding):
         response = self.client.post(reverse('admin:spellbook_template_add'), data=self.template_payload(scryfall_query='t:instant ('))
         self.assertEqual(response.status_code, 200)
         self.assertNotIn('matches no card', response.content.decode())
+
+    def test_replacements_facets_count_each_template_once(self):
+        template = Template.objects.filter(replacements__isnull=False).first()
+        assert template is not None
+        template.replacements.add(*Card.objects.exclude(pk__in=template.replacements.values('pk'))[:2])
+        with_replacements = Template.objects.filter(replacements__isnull=False).distinct().count()
+        without_replacements = Template.objects.filter(replacements__isnull=True).count()
+        response = self.client.get(reverse('admin:spellbook_template_changelist'), query_params={'_facets': 'True'})  # type: ignore
+        self.assertContains(response, f'Yes ({with_replacements})')
+        self.assertContains(response, f'No ({without_replacements})')
+
+    def test_filtering_by_replacements_lists_each_template_once(self):
+        template = Template.objects.filter(replacements__isnull=False).first()
+        assert template is not None
+        template.replacements.add(*Card.objects.exclude(pk__in=template.replacements.values('pk'))[:2])
+        response = self.client.get(reverse('admin:spellbook_template_changelist'), query_params={'has_replacements': 'True'})  # type: ignore
+        results = list(response.context['cl'].result_list)
+        self.assertEqual(len(results), len(set(results)))
+        self.assertEqual(set(results), set(Template.objects.filter(replacements__isnull=False)))
+
+    def test_an_unsearched_unfiltered_changelist_is_not_distinct(self):
+        response = self.client.get(reverse('admin:spellbook_template_changelist'))
+        self.assertFalse(response.context['cl'].queryset.query.distinct)

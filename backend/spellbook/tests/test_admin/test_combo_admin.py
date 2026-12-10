@@ -5,8 +5,9 @@ from html import unescape
 from django.contrib.auth.models import Permission, User
 from django.contrib.messages import get_messages
 from django.urls import reverse
+from django.db.models import Count
 from spellbook.admin.combo_admin import ALL_ZONE_LOCATIONS
-from spellbook.models import Card, CardInCombo, CardUsedInVariantSuggestion, Combo, Explanation, FeatureAttribute, FeatureProducedInCombo, FeatureProducedInVariantSuggestion, Variant, VariantSuggestion, ZoneLocation
+from spellbook.models import Card, CardInCombo, CardUsedInVariantSuggestion, Combo, Explanation, FeatureAttribute, FeatureProducedInCombo, FeatureProducedInVariantSuggestion, Variant, VariantSuggestion, ZoneLocation, recompute_all_counts
 from spellbook.models.references import format_alias_reference, format_line_reference
 from spellbook.admin.ingredient_admin import AttributesForm
 from spellbook.admin.utils import AttributesWidget
@@ -757,6 +758,23 @@ class ComboAdminRestoreTests(ComboAdminTestCase):
         response = self.save_b5()
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Variant.objects.filter(status=Variant.Status.RESTORE).exists())
+
+
+class ComboAdminChangelistTests(ComboAdminTestCase):
+    def test_variant_facets_count_each_combo_once(self):
+        self.generate_variants()
+        combo = Combo.objects.alias(variants_of=Count('variants')).filter(variants_of__gt=1).first()
+        assert combo is not None
+        other = Combo.objects.exclude(pk=combo.pk).first()
+        for variant in combo.variants.all():
+            variant.of.add(other)
+        recompute_all_counts()
+        unused = Combo.objects.filter(included_in_variants__isnull=True).count()
+        overlapping = sum(1 for c in Combo.objects.all() if Combo.objects.filter(variants__in=c.variants.all()).distinct().count() > 1)
+        self.assertGreater(overlapping, 0)
+        response = self.client.get(reverse('admin:spellbook_combo_changelist'), query_params={'_facets': 'True'})  # type: ignore
+        self.assertContains(response, f'Unused ({unused})')
+        self.assertContains(response, f'Overlapping ({overlapping})')
 
 
 class ComboFromSuggestionTests(SpellbookTestCaseWithSeeding):

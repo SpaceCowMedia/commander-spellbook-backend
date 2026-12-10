@@ -115,8 +115,8 @@ def duplicate_combos_links(duplicate_combos: list[Combo]) -> SafeString:
 class ComboForm(SpellbookAdminForm):
     def clean(self) -> dict[str, Any]:
         cleaned_data = super().clean() or {}
-        if not cleaned_data.get('allow_multiple_copies') and any(submitted_multiple_copies(self.data, prefix) for prefix in ('cardincombo_set', 'templateincombo_set')):
-            self.add_error('allow_multiple_copies', 'Cannot require more than one copy of the same card or template without allowing multiple copies')
+        if not cleaned_data.get('allow_multiple_copies') and submitted_multiple_copies(self.data, 'cardincombo_set'):
+            self.add_error('allow_multiple_copies', 'Cannot require more than one copy of the same card without allowing multiple copies')
         return cleaned_data
 
     def variants_of_this(self):

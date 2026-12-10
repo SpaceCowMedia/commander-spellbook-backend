@@ -95,7 +95,7 @@ class Combo(Recipe, Explanation, ScryfallLinkMixin):
     featureremovedincombo_set: models.Manager['FeatureRemovedInCombo']
     status = models.CharField(choices=Status.choices, default=Status.DRAFT, help_text='Is this combo a generator for variants?', verbose_name='status', max_length=2)
     allow_many_cards = models.BooleanField(default=False, help_text=f'Allow variants to have more cards ({HIGHER_CARD_LIMIT}) than the default limit ({DEFAULT_CARD_LIMIT}). On the other hand, with this option enabled, the limit on the number of allowed variants is lowered to {LOWER_VARIANT_LIMIT}, instead of the default {DEFAULT_VARIANT_LIMIT}.')
-    allow_multiple_copies = models.BooleanField(default=False, help_text='Allow variants to have more copies of the same card or template')
+    allow_multiple_copies = models.BooleanField(default=False, help_text='Allow variants to have more copies of the same card. Templates are always allowed in more copies.')
     variant_count = models.PositiveIntegerField(default=0, editable=False)
     public_variant_count = models.PositiveIntegerField(default=0, editable=False)
     created = models.DateTimeField(auto_now_add=True, editable=False)

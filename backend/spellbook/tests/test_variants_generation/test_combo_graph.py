@@ -845,6 +845,16 @@ class ComboGraphTestGeneration(SpellbookTestCase):
         self.assertSetEqual(variants[0].needed_combos, {1, 2})
         self.assertSetEqual(variants[0].needed_feature_of_cards, set())
 
+    def test_multiple_copies_of_a_template_when_multiple_copies_of_cards_are_not_enabled(self):
+        self.setup_combo_graph({
+            ('A', '2 * T1'): ('x',),
+        })
+        combo_graph = Graph(Data(), allow_multiple_copies=False)
+        variants = list(combo_graph.results(combo_graph.variants(1)))
+        self.assertEqual(len(variants), 1)
+        self.assertMultisetEqual(variants[0].cards, {1: 1})
+        self.assertMultisetEqual(variants[0].templates, {1: 2})
+
     def test_always_sum_templates_when_multiple_copies_of_cards_are_not_enabled(self):
         self.setup_combo_graph({
             ('A', '3 * T1'): ('x',),

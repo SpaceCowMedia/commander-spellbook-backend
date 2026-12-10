@@ -433,7 +433,7 @@ class ComboAdminReferencesTests(ComboAdminTestCase):
 
 class ComboAdminMultipleCopiesTests(ComboAdminTestCase):
     '''A combo can require more than one copy of a card or template only if it allows multiple copies.'''
-    rejection_message = 'Cannot require more than one copy of the same card or template'
+    rejection_message = 'Cannot require more than one copy of the same card without allowing multiple copies'
 
     def added_combo_payload(self, quantity: str, **overrides) -> dict:
         '''The data of an added combo requiring the given quantity of the card c7.'''
@@ -486,17 +486,13 @@ class ComboAdminMultipleCopiesTests(ComboAdminTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Combo.objects.latest('created').cardincombo_set.get().quantity, 1)
 
-    def test_multiple_copies_of_a_template_are_rejected_without_the_option(self):
-        combo_count = Combo.objects.count()
+    def test_multiple_copies_of_a_template_are_saved_without_the_option(self):
+        '''Variant generation always allows templates in multiple copies, since different cards can match them.'''
         response = self.client.post(self.add_url(), data=self.template_payload(quantity='2'))
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(self.rejection_message, response.content.decode())
-        self.assertEqual(Combo.objects.count(), combo_count)
-
-    def test_multiple_copies_of_a_template_are_saved_with_the_option(self):
-        response = self.client.post(self.add_url(), data=self.template_payload(quantity='2', allow_multiple_copies='on'))
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(Combo.objects.latest('created').templateincombo_set.get().quantity, 2)
+        combo = Combo.objects.latest('created')
+        self.assertFalse(combo.allow_multiple_copies)
+        self.assertEqual(combo.templateincombo_set.get().quantity, 2)
 
     def test_multiple_copies_of_a_needed_feature_are_saved_without_the_option(self):
         '''The option is about cards and templates: needed features are always allowed in multiple copies.'''

@@ -15,4 +15,9 @@ class Migration(migrations.Migration):
             name='latest_printing_date',
             field=models.DateField(blank=True, help_text='Release date of the printing the set code names', null=True, verbose_name='latest printing date of card'),
         ),
+        migrations.AlterField(
+            model_name='combo',
+            name='allow_multiple_copies',
+            field=models.BooleanField(default=False, help_text='Allow variants to have more copies of the same card. Templates are always allowed in more copies.'),
+        ),
     ]

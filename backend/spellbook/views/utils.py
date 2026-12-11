@@ -14,7 +14,7 @@ from rest_framework import parsers
 from rest_framework.views import APIView
 from rest_framework.request import Request
 from common.serializers import DeckSerializer as RawDeckSerializer
-from spellbook.models import Card, Template, TemplateInVariant, Variant, merge_color_identities, strip_accents
+from spellbook.models import Card, CardInVariant, Template, TemplateInVariant, Variant, merge_color_identities, strip_accents
 from spellbook.variants.multiset import Multiset, FrozenMultiset
 from website.views import PlainTextDeckListParser
 
@@ -190,52 +190,40 @@ class DecklistAPIView(APIView):
 def find_variants(deck: Deck, missing=1) -> Sequence[str]:
     '''The ids of the variants the deck is short of at most `missing` copies of an ingredient.
 
-    The card side counts from Variant, not from CardInVariant, so that a variant asking for templates
-    alone is still reached; the template side goes unnarrowed, so that too many missing templates stays
-    distinct from none at all. A list, because as a subquery PostgreSQL re-runs it once per worker.'''
-    missing_cards = dict[str, int](
-        Variant.objects
-        .values_list('pk')
-        .order_by()
-        .annotate(
-            missing_count=Coalesce(
-                Sum(
-                    Greatest(
-                        F('cardinvariant__quantity') - quantity_in_deck('cardinvariant__card_id', deck.used_cards.items()),
-                        0,
-                    ),
-                ),
-                0,
-            ),
-        )
-        .filter(
-            missing_count__lte=missing,
-        )
-        .values_list('pk', 'missing_count')
-    )
-    if not missing_cards:
-        return []
-
-    missing_templates = dict[str, int](
-        TemplateInVariant.objects
+    The cards are counted for the variants using at least one card of the deck, which the index of
+    the cards reaches without reading the others. A variant none of the deck's cards reaches is short
+    of every card it asks for, and is still close enough when those are at most `missing` copies: its
+    `card_count` less its `template_count`, which is looked up on its own index. The templates are
+    then counted for the variants the cards leave in.'''
+    cards = list(deck.used_cards.items())
+    reached = CardInVariant.objects.filter(card_id__in=[card_id for card_id, _ in cards]).values('variant_id')
+    missing_counts = dict[str, int](
+        CardInVariant.objects
+        .filter(variant_id__in=reached)
         .values_list('variant_id')
         .order_by()
-        .annotate(
-            missing_count=Coalesce(
-                Sum(
-                    Greatest(
-                        F('quantity') - quantity_in_deck('template_id', deck.templates.items()),
-                        0,
-                    ),
-                ),
-                0,
-            ),
-        )
-        .values_list('variant_id', 'missing_count')
+        .annotate(missing_count=Sum(Greatest(F('quantity') - quantity_in_deck('card_id', cards), 0)))
+        .filter(missing_count__lte=missing)
     )
+    asking_for_few_cards = (
+        Variant.objects
+        .annotate(cards_needed=F('card_count') - F('template_count'))
+        .filter(cards_needed__lte=missing)
+        .order_by()
+        .values_list('pk', 'cards_needed')
+    )
+    for variant_id, cards_needed in asking_for_few_cards:
+        missing_counts.setdefault(variant_id, cards_needed)
+    if not missing_counts:
+        return []
 
-    return [
-        variant_id
-        for variant_id, missing_count in missing_cards.items()
-        if missing_count + missing_templates.get(variant_id, 0) <= missing
-    ]
+    missing_templates = (
+        TemplateInVariant.objects
+        .filter(variant_id__in=list(missing_counts))
+        .values_list('variant_id')
+        .order_by()
+        .annotate(missing_count=Sum(Greatest(F('quantity') - quantity_in_deck('template_id', deck.templates.items()), 0)))
+    )
+    for variant_id, missing_count in missing_templates:
+        missing_counts[variant_id] += missing_count
+    return [variant_id for variant_id, missing_count in missing_counts.items() if missing_count <= missing]

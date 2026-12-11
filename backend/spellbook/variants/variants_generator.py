@@ -3,6 +3,7 @@ import logging
 from dataclasses import dataclass, field
 from itertools import chain
 from typing import Callable, Iterable, Sequence, TypeVar
+from django.utils import timezone
 from django.utils.functional import cached_property
 from django.db import transaction
 from multiprocessing_utils import fork_pool, parallelism_is_available, resolve_workers, split_into_chunks
@@ -38,6 +39,7 @@ _VARIANT_UPDATE_FIELDS = [
     'status',
     *Variant.explanation_fields(),
     'generated_by',
+    'updated',
 ] + Variant.computed_fields()
 
 _INGREDIENT_UPDATE_FIELDS = ('zone_locations', *Ingredient.CARD_STATE_FIELDS.values(), 'must_be_commander', 'order', 'quantity')
@@ -91,6 +93,7 @@ class VariantBulkSaveItem:
     of: set[int] = field(default_factory=set)
     includes: set[int] = field(default_factory=set)
     status_changed: bool = False
+    restored: bool = False
 
     @cached_property
     def produces_ids(self) -> set[int]:
@@ -433,7 +436,9 @@ def _update_variant(
     # perform pre_save early, outside of the save transaction, to also include
     # its effects in the change detection
     variant.pre_save()
-    save_item.variant_changed = any(
+    # A restore is always written, to move its updated instant, which the save phase stamps
+    save_item.restored = restore
+    save_item.variant_changed = restore or any(
         getattr(variant, field_name) != old_value
         for field_name, old_value in old_values.items()
     )
@@ -553,6 +558,10 @@ def _perform_bulk_saves(
     '''
     step_count = 7
     log('Prepare variants...')
+    now = timezone.now()
+    for v in to_update:
+        if v.restored:
+            v.variant.updated = now
     variant_bulk_create = tuple(v.variant for v in to_create)
     variant_bulk_update = tuple(v.variant for v in to_update if v.variant_changed)
     variant_bulk_update_fields = _VARIANT_UPDATE_FIELDS

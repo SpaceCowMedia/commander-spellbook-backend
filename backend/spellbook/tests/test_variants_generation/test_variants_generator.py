@@ -1,7 +1,9 @@
 import os
+from datetime import timedelta
 from itertools import chain
 from unittest import mock, skipUnless
 from django.db.models import Count
+from django.utils import timezone
 from spellbook.models.combo import CardInCombo, FeatureNeededInCombo, FeatureProducedInCombo
 from spellbook.models.feature_attribute import FeatureAttribute
 from spellbook.tests.testing import SpellbookTestCase, SpellbookTestCaseWithSeeding, card_number, curated_card, save_dictionary
@@ -572,6 +574,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         variant = data.fetch_variants([id])[id]
         save_item = _update_variant(data=data, id=id, variant_def=variant_def, variant=variant, restore=False, job='a-job')
         self.assertFalse(save_item.variant_changed)
+        self.assertFalse(save_item.restored)
         self.assertEqual(variant.status, Variant.Status.OK)
         self.assertIsNone(variant.generated_by)
         variant = data.fetch_variants([id])[id]
@@ -579,6 +582,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         save_item = _update_variant(data=data, id=id, variant_def=variant_def, variant=variant, restore=False, job='a-job')
         self.assertTrue(save_item.variant_changed)
         self.assertEqual(variant.description_line_count, variant.description.count('\n') + 1 if variant.description else 0)
+        self.assertFalse(save_item.restored)
         variant = data.fetch_variants([id])[id]
         description = variant.description
         variant.description = 'stale description'
@@ -587,6 +591,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(variant.description, description)
         self.assertEqual(variant.status, Variant.Status.NEW)
         self.assertEqual(variant.generated_by, 'a-job')
+        self.assertTrue(save_item.restored)
         # Nothing is written to the database before the bulk save
         self.assertEqual(Variant.objects.get(pk=id).status, Variant.Status.OK)
 
@@ -631,13 +636,16 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         stale_produces = FeatureProducedByVariant.objects.create(variant=v, feature_id=self.f5_id, quantity=1)
         stale_use: CardInVariant = v.cardinvariant_set.first()  # type: ignore
         CardInVariant.objects.filter(pk=stale_use.pk).update(battlefield_card_state='stale state', order=99)
+        stale = timezone.now() - timedelta(days=1)
+        Variant.objects.update(updated=stale)
+        restored_ids = {v.id, *Variant.objects.exclude(pk=v.pk).values_list('pk', flat=True)[:2]}
         data = Data()
         variants = get_variants_from_graph(data)
         to_update, to_create = restore_variants(
             data=data,
             variants=variants,
             variant_instances=data.fetch_variants(variants.keys()),
-            to_restore={v.id},
+            to_restore=restored_ids,
             job='another-job',
         )
         self.assertFalse(to_create)
@@ -651,6 +659,10 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         v.refresh_from_db()
         self.assertEqual(v.generated_by, 'another-job')
         self.assertEqual(v.status, Variant.Status.NEW)
+        restored_instants = set(Variant.objects.filter(pk__in=restored_ids).values_list('updated', flat=True))
+        self.assertEqual(len(restored_instants), 1)
+        self.assertGreater(restored_instants.pop(), stale)
+        self.assertFalse(Variant.objects.exclude(pk__in=restored_ids).exclude(updated=stale).exists())
 
     def test_generate_variants(self):
         for _ in range(20):

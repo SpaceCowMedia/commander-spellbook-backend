@@ -123,6 +123,9 @@ updates:
     cooldown:
       # Supply chain attack defense - don't use packages published within 1 day
       default-days: 1
+    ignore:
+      # Published with every release: bumped by hand when the Reddit bot needs it, as each bump costs a Reddit review
+      - dependency-name: "@space-cow-media/spellbook-client"
     groups:
       # The Devvit CLI expects every Devvit package at its own version
       devvit:

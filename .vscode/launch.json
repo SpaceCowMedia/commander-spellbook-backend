@@ -43,7 +43,7 @@
             "cwd": "${workspaceFolder}/backend",
             "program": "manage.py",
             "args": [
-                "db_worker",
+                "task_worker",
             ],
             "pythonArgs": [
                 "-Wd"

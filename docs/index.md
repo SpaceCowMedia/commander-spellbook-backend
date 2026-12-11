@@ -16,7 +16,7 @@ The heart of the project is therefore not CRUD — it is the [variant generation
 |------------|------------|------|
 | Database   | PostgreSQL (SQLite for local dev) | Stores cards, combos, features, generated variants |
 | Backend    | Django + Django REST Framework | Domain model, admin panel, REST API, variant engine |
-| Worker     | `django-tasks` (`db_worker`) | Runs long jobs: variant generation, Scryfall card sync |
+| Worker     | `django-tasks` (`task_worker`, built on `db_worker`) | Runs long jobs: variant generation, Scryfall card sync |
 | Clients    | Generated from OpenAPI | Python & TypeScript SDKs published to PyPI / npm |
 | Bots       | Discord, Reddit, Telegram | Standalone services that consume the API via the Python client |
 | Frontend   | React (separate repo) | The website; not in this repository |

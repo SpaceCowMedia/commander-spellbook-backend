@@ -19,9 +19,8 @@ spec:
         app: spellbook-worker
     spec:
       serviceAccountName: worker-service-account
-      # A task the worker picked up runs to completion before it exits, so cutting the
-      # shutdown short leaves the task behind with no worker and no way to ever leave
-      # the RUNNING state.
+      # Leaves room after TASK_STOP_TIMEOUT to record the stopped task as failed, which a
+      # SIGKILL would leave RUNNING forever
       terminationGracePeriodSeconds: 180
       containers:
         - name: spellbook-worker-app
@@ -36,6 +35,9 @@ spec:
             # rather than on a core, so it is sized here instead of off the cpu request.
             - name: TASK_WORKERS
               value: "2"
+            # Seconds a SIGTERM leaves the running task before failing it
+            - name: TASK_STOP_TIMEOUT
+              value: "150"
             - name: SECRET_KEY
               valueFrom:
                 secretKeyRef:

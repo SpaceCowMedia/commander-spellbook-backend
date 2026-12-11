@@ -92,7 +92,7 @@ Extra endpoints that back the website but are not part of the core combo model â
 
 ## Background work
 
-Long-running operations do not block API requests; they are enqueued as [`django-tasks`](https://github.com/RealOrangeOne/django-tasks) jobs and executed by a separate worker process (`python manage.py db_worker`, the `worker` Docker target). The heavy jobs are variant generation and the periodic Scryfall card sync. Task results are visible in the admin panel.
+Long-running operations do not block API requests; they are enqueued as [`django-tasks`](https://github.com/RealOrangeOne/django-tasks) jobs and executed by a separate worker process (`python manage.py task_worker`, the `worker` Docker target, which runs `django-tasks`' `db_worker` and fails the running task when it is stopped or memory runs low). The heavy jobs are variant generation and the periodic Scryfall card sync. Task results are visible in the admin panel.
 
 ## Data flow: from combo to variant
 

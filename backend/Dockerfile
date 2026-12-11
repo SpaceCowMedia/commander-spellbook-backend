@@ -136,4 +136,4 @@ FROM base-cython AS worker
 
 ENV DJANGO_SETTINGS_MODULE=backend.worker_settings
 
-ENTRYPOINT [ "python", "manage.py", "db_worker" ]
+ENTRYPOINT [ "python", "manage.py", "task_worker" ]

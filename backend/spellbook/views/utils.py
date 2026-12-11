@@ -73,12 +73,12 @@ class Deck:
         Both kinds of template are counted the same way, out of the cards each was resolved to: one
         defined by a query is no longer assumed to be present, it is present as many times as the deck
         holds a card that query found. Only the matches of the deck's own cards are read.'''
-        quantity_by_card_id = [(card.pk, quantity) for card, quantity in self.cards.items()]
+        quantity_by_card_id = {card.pk: quantity for card, quantity in self.cards.items()}
         template_id_list = TemplateMatch.objects \
-            .filter(card_id__in=[card_id for card_id, _ in quantity_by_card_id]) \
+            .filter(card_id__in=quantity_by_card_id.keys()) \
             .values_list('template_id') \
             .order_by() \
-            .annotate(quantity_in_deck=Sum(quantity_in_deck('card_id', quantity_by_card_id)))
+            .annotate(quantity_in_deck=Sum(quantity_in_deck('card_id', quantity_by_card_id.items())))
         return FrozenMultiset[int]({template_id: quantity for template_id, quantity in template_id_list})
 
 
@@ -187,7 +187,7 @@ def find_variants(deck: Deck, missing=1) -> Sequence[str]:
     of all of its cards, its `card_count` less its `template_count`, which has an index of its own. The
     templates are counted only for the variants the cards leave in. A list, because as a subquery
     PostgreSQL re-runs it once per worker.'''
-    reached = CardInVariant.objects.filter(card_id__in=list(deck.used_cards.distinct_elements())).values('variant_id')
+    reached = CardInVariant.objects.filter(card_id__in=deck.used_cards.distinct_elements()).values('variant_id')
     missing_counts = dict[str, int](
         CardInVariant.objects
         .filter(variant_id__in=reached)

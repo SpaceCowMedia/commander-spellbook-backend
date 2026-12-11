@@ -167,6 +167,8 @@ class Data:
             x = self.combo_to_removed_features.get(i.combo_id)
             if x is not None:
                 x.append(i)
+        for i in self.combo_to_removed_features.values():
+            i.sort(key=lambda fric: fric.id)
 
         self.feature_needed_in_combo_to_attributes_matcher = dict[int, AttributesMatcher]()
         feature_needed_in_combo_to_any_of_attributes = {f.id: set[int]() for f in featureneededincombos}

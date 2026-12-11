@@ -1,4 +1,3 @@
-import re
 import json
 import gzip
 import datetime
@@ -6,8 +5,7 @@ from unittest.mock import patch
 from django.utils import timezone
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
+from django.db.models import QuerySet
 from django.tasks import TaskResult, TaskResultStatus
 from multiprocessing_utils import split_into_chunks
 from spellbook.models import Combo, SaltVote, Variant, VariantAlias, recompute_all_counts
@@ -134,15 +132,10 @@ class TasksTest(SpellbookTestCaseWithSeeding):
         self.assertEqual(result.status, TaskResultStatus.SUCCESSFUL)
 
         def written_variant_ids() -> set[str]:
-            with CaptureQueriesContext(connection) as queries:
+            with patch.object(QuerySet, 'bulk_update', autospec=True, side_effect=QuerySet.bulk_update) as bulk_update:
                 result: TaskResult = export_variants_task.enqueue(file=True, s3=False)
                 self.assertEqual(result.status, TaskResultStatus.SUCCESSFUL)
-            # bulk_update writes each row through a WHEN clause matching its primary key
-            return {
-                pk
-                for q in queries.captured_queries if q['sql'].startswith('UPDATE "spellbook_variant"')
-                for pk in re.findall(r'WHEN \("spellbook_variant"\."id" = \'([^\']*)\'\)', q['sql'])
-            }
+            return {obj.pk for call in bulk_update.call_args_list if call.args[0].model is Variant for obj in call.args[1]}
         self.assertSetEqual(written_variant_ids(), set())
         changed = Variant.objects.filter(status__in=Variant.public_statuses()).order_by('pk').first()
         assert changed is not None

@@ -328,6 +328,10 @@ and the type definitions of `@devvit/web` 0.15.6. Pages worth rereading: the
 - `redis.global`, shared by every installation, exists in the SDK but is undocumented apart from a
   mention in the testing guide.
 - Settings are per installation (`settings.subreddit` in `devvit.json`) or global.
+- The app account's profile picture is `marketingAssets.icon` in `devvit.json`
+  (`assets/icon.png`: the infinity gear of the website's logo on its gradient, a 1024 × 1024 PNG under 500 KB). It shows
+  once a version holding it is published and approved. Display name, description, NSFW flag, Terms
+  and Privacy Policy are set in the app's developer settings instead.
 - Scheduled tasks with a `cron` in `devvit.json` run in every installation and are rescheduled on
   install and upgrade.
 

@@ -183,19 +183,17 @@ class DecklistAPIView(APIView):
 def find_variants(deck: Deck, missing=1) -> Sequence[str]:
     '''The ids of the variants the deck is short of at most `missing` copies of an ingredient.
 
-    The cards are counted for the variants using at least one card of the deck, which the index of
-    the cards reaches without reading the others. A variant none of the deck's cards reaches is short
-    of every card it asks for, and is still close enough when those are at most `missing` copies: its
-    `card_count` less its `template_count`, which is looked up on its own index. The templates are
-    then counted for the variants the cards leave in.'''
-    cards = list(deck.used_cards.items())
-    reached = CardInVariant.objects.filter(card_id__in=[card_id for card_id, _ in cards]).values('variant_id')
+    The cards are counted only for the variants using a card of the deck: any other variant is short
+    of all of its cards, its `card_count` less its `template_count`, which has an index of its own. The
+    templates are counted only for the variants the cards leave in. A list, because as a subquery
+    PostgreSQL re-runs it once per worker.'''
+    reached = CardInVariant.objects.filter(card_id__in=list(deck.used_cards.distinct_elements())).values('variant_id')
     missing_counts = dict[str, int](
         CardInVariant.objects
         .filter(variant_id__in=reached)
         .values_list('variant_id')
         .order_by()
-        .annotate(missing_count=Sum(Greatest(F('quantity') - quantity_in_deck('card_id', cards), 0)))
+        .annotate(missing_count=Sum(Greatest(F('quantity') - quantity_in_deck('card_id', deck.used_cards.items()), 0)))
         .filter(missing_count__lte=missing)
     )
     asking_for_few_cards = (

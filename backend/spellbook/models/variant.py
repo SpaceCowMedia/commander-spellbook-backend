@@ -227,8 +227,7 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
             'pk'
         ]
         indexes = [
-            # the copies of cards a variant asks for, by which a decklist finds the variants asking
-            # for so few that it is close to them while holding none of their cards
+            # the copies of cards a variant asks for, by which find_variants reaches the variants using none of the deck's cards
             models.Index(models.F('card_count') - models.F('template_count'), name='variant_cards_needed_idx'),
             models.Index(fields=['status']),
             models.Index(fields=['-created']),

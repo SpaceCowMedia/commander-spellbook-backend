@@ -1,9 +1,8 @@
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from functools import cached_property
 from itertools import chain, count
-from typing import Callable, Collection, Generic, Iterable, Iterator, Mapping, Sequence, TypeVar
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 from django.db.models import Model
 from .variant_data import Data
 from .variant_set import cardid, templateid
@@ -19,7 +18,6 @@ SourceIndex = int
 # How the several texts of one field are combined into the single text of the variant
 MergeTexts = Callable[[Iterable[str]], str]
 Recipe = tuple[list[Card], list[Template]]
-_V = TypeVar('_V')
 
 # How deep an attribute text referencing other attributes is followed, so that a cycle of them ends
 MAX_REFERENCE_DEPTH = 8
@@ -223,15 +221,15 @@ class DictionaryBuilder:
         self.sources = sources
         self.overrides = overrides
         self.positions = positions
-        self.producers = defaultdict[featureid, list[tuple[SourceIndex, frozenset[int]]]](list)
+        self.producers = dict[featureid, list[tuple[SourceIndex, frozenset[int]]]]()
         for index, source in enumerate(sources):
             for feature_id, attributes in produced_features(data, source):
-                self.producers[feature_id].append((index, attributes))
+                self.producers.setdefault(feature_id, []).append((index, attributes))
 
     def item_of(self, row: Model, owner: SourceIndex, combo_id: comboid | None) -> Callable[[Key, str], Item]:
         '''How the texts a row overrides become items: a text of a variant is the source it was collected
         as, any other text is written as it is.'''
-        def item(key: Key, text: str) -> Item:
+        def item(key: Key, text: str):
             if key in TEXT_KEYS:
                 index = self.overrides[row, key][0]
                 return Item(order=(1, index, 0), source=index)
@@ -300,7 +298,7 @@ class DictionaryBuilder:
         matcher = self.data.feature_needed_in_combo_to_attributes_matcher[row.id]
         return [
             (producer, FeatureWithAttributes(self.data.id_to_feature[row.feature_id], attributes))
-            for producer, attributes in self.producers[row.feature_id]
+            for producer, attributes in self.producers.get(row.feature_id, ())
             if (among is None or producer in among) and matcher.matches(attributes)
         ]
 
@@ -360,7 +358,7 @@ class DictionaryBuilder:
             return walked[index]
 
         dictionaries = list[Dictionary]()
-        for index, attributes in self.producers[way.feature.feature.id]:
+        for index, attributes in self.producers.get(way.feature.feature.id, ()):
             if attributes == way.feature.attributes and index in satisfiable:
                 dictionary = brought(index)
                 assert dictionary is not None
@@ -646,21 +644,21 @@ class SourcedState:
     row: Ingredient
 
 
-@dataclass(frozen=True)
-class ByIngredient(Generic[_V]):
+class ByIngredient:
     '''Something a variant keeps for each of its ingredients, cards and templates apart because their
     ids are numbered on their own.'''
-    cards: Mapping[cardid, _V]
-    templates: Mapping[templateid, _V]
 
-    def of(self, ingredient: CardInVariant | TemplateInVariant, default: _V) -> _V:
+    def __init__(self, cards: dict[cardid, Any], templates: dict[templateid, Any]) -> None:
+        self.cards = cards
+        self.templates = templates
+
+    def of(self, ingredient: CardInVariant | TemplateInVariant, default: Any) -> Any:
         if isinstance(ingredient, CardInVariant):
             return self.cards.get(ingredient.card_id, default)
         return self.templates.get(ingredient.template_id, default)
 
 
-@dataclass(frozen=True)
-class InitialStates(ByIngredient[Sequence[SourcedState]]):
+class InitialStates(ByIngredient):
     '''The rows every ingredient of a variant inherits its starting state from.'''
 
     @classmethod
@@ -668,18 +666,18 @@ class InitialStates(ByIngredient[Sequence[SourcedState]]):
         '''The rows an ingredient inherits from, in source order: the features of the cards first, then
         the rows of the needed combos, in combo order. Only the ingredients the variant ends up with are
         collected, which is what the positions carry.'''
-        cards = defaultdict[cardid, list[SourcedState]](list)
-        templates = defaultdict[templateid, list[SourcedState]](list)
+        cards = dict[cardid, list[SourcedState]]()
+        templates = dict[templateid, list[SourcedState]]()
         for index, source in enumerate(sources):
             if isinstance(source, FeatureOfCard):
-                cards[source.card_id].append(SourcedState(index, source))
+                cards.setdefault(source.card_id, []).append(SourcedState(index, source))
             elif isinstance(source, Combo):
                 for card_in_combo in data.combo_to_cards[source.id]:
                     if card_in_combo.card_id in positions.cards:
-                        cards[card_in_combo.card_id].append(SourcedState(index, card_in_combo))
+                        cards.setdefault(card_in_combo.card_id, []).append(SourcedState(index, card_in_combo))
                 for template_in_combo in data.combo_to_templates[source.id]:
                     if template_in_combo.template_id in positions.templates:
-                        templates[template_in_combo.template_id].append(SourcedState(index, template_in_combo))
+                        templates.setdefault(template_in_combo.template_id, []).append(SourcedState(index, template_in_combo))
         return cls(cards=cards, templates=templates)
 
     def used_faces(self) -> dict[cardid, int | None]:
@@ -717,7 +715,7 @@ class NeededFeatureOverride:
     states are written instead of the ones the combos it appears in ask for, and how many times each
     starting location was asked for, so that the ones the most requests agree on win.'''
     rows: list[FeatureNeededInCombo] = field(default_factory=list)
-    location_requests: defaultdict[str, int] = field(default_factory=lambda: defaultdict(int))
+    location_requests: dict[str, int] = field(default_factory=dict)
 
     def add(self, row: FeatureNeededInCombo) -> None:
         '''Asks the row of this ingredient, once per way of replacing the feature it needs: the row is
@@ -725,7 +723,7 @@ class NeededFeatureOverride:
         if row not in self.rows:
             self.rows.append(row)
         for location in row.zone_locations:
-            self.location_requests[location] += 1
+            self.location_requests[location] = self.location_requests.get(location, 0) + 1
 
     def zone_locations(self) -> str:
         '''The locations the most requests agree on, or none when nothing was asked of the ingredient.'''
@@ -733,8 +731,7 @@ class NeededFeatureOverride:
         return ''.join(location for location, count in self.location_requests.items() if count == score) if score else ''
 
 
-@dataclass(frozen=True)
-class NeededFeatureOverrides(ByIngredient[NeededFeatureOverride]):
+class NeededFeatureOverrides(ByIngredient):
     '''What the needed feature rows of a variant ask of the ingredients replacing the features they
     need, which overrides what those ingredients inherit from the combos they appear in.'''
 
@@ -744,8 +741,8 @@ class NeededFeatureOverrides(ByIngredient[NeededFeatureOverride]):
         satisfying it name, so that two rows of a combo needing the same feature each start their own.
         The rows are met combo by combo, in the order each combo asks for them, which is the order their
         states are written in.'''
-        cards = defaultdict[cardid, NeededFeatureOverride](NeededFeatureOverride)
-        templates = defaultdict[templateid, NeededFeatureOverride](NeededFeatureOverride)
+        cards = dict[cardid, NeededFeatureOverride]()
+        templates = dict[templateid, NeededFeatureOverride]()
         for combo in needed_combos:
             for row in data.combo_to_needed_features[combo.id]:
                 if not row.zone_locations:
@@ -753,9 +750,15 @@ class NeededFeatureOverrides(ByIngredient[NeededFeatureOverride]):
                 for way in reached.get(row.id, ()):
                     for item in way.named():
                         if item.card is not None:
-                            cards[card_number(item.card)].add(row)
+                            by_id, key = cards, card_number(item.card)
                         elif item.template is not None:
-                            templates[item.template.id].add(row)
+                            by_id, key = templates, item.template.id
+                        else:
+                            continue
+                        asked = by_id.get(key)
+                        if asked is None:
+                            asked = by_id[key] = NeededFeatureOverride()
+                        asked.add(row)
         return cls(cards=cards, templates=templates)
 
 
@@ -799,7 +802,6 @@ def is_blank(text: str) -> bool:
     return not LINE_MARK_PATTERN.sub('', text).replace(DELETION_MARK, '').strip()
 
 
-@dataclass(frozen=True)
 class FieldAssembly:
     '''Assembles one text field of a variant, out of the texts its sources wrote for it.
 
@@ -818,19 +820,30 @@ class FieldAssembly:
     into it, and the field numbers them all at once. The fields joining their texts line by line are the
     only ones whose lines are counted, and only when one of their texts points at a line.
     '''
-    key: Key
-    # with their aliases expanded
-    texts: Mapping[SourceIndex, str]
-    merge: MergeTexts
-    named_by: Callable[[SourceIndex, re.Match[str]], Sequence[SourceIndex]]
-    known: Callable[[SourceIndex, re.Match[str]], bool]
-    substitute: Callable[[str, SourceIndex], str]
-    only_when_included: frozenset[SourceIndex] = frozenset()
-    line_ids: Iterator[int] = field(default_factory=count)
 
-    @cached_property
-    def numbered(self) -> bool:
-        return self.merge is join_texts and any(LINE_REFERENCE_PATTERN.search(text) for text in self.texts.values())
+    def __init__(
+        self,
+        key: Key,
+        texts: dict[SourceIndex, str],
+        merge: MergeTexts,
+        named_by: Callable[[SourceIndex, re.Match[str]], Sequence[SourceIndex]],
+        known: Callable[[SourceIndex, re.Match[str]], bool],
+        substitute: Callable[[str, SourceIndex], str],
+        only_when_included: frozenset[SourceIndex] = frozenset(),
+    ) -> None:
+        self.key = key
+        # with their aliases expanded
+        self.texts = texts
+        self.merge = merge
+        self.named_by = named_by
+        self.known = known
+        self.substitute = substitute
+        self.only_when_included = only_when_included
+        self.line_ids = count()
+        self.numbered = merge is join_texts and any(LINE_REFERENCE_PATTERN.search(text) for text in texts.values())
+        self.included_sources = self.find_included_sources()
+        # the sources whose text the field writes, on their own or where they are included
+        self.written_sources = frozenset(source for source in texts if source not in only_when_included or source in self.included_sources)
 
     def assemble(self) -> str:
         text = self.write_all((source for source in self.texts if source not in self.included_sources and source not in self.only_when_included), frozenset())
@@ -851,8 +864,7 @@ class FieldAssembly:
         itself, so the sole producer of a feature its own text mentions has nothing to write there.'''
         return [other for other in self.named_by(source, reference) if other != source]
 
-    @cached_property
-    def included_sources(self) -> frozenset[SourceIndex]:
+    def find_included_sources(self) -> frozenset[SourceIndex]:
         '''Every source a reference of a written text names, which is what keeps its text from being
         appended on its own. A text is written when its source writes on its own or when it is
         included, so the references of a text written nowhere name nothing.'''
@@ -868,11 +880,6 @@ class FieldAssembly:
                             if other in self.texts and other in self.only_when_included:
                                 written.append(other)
         return frozenset(included)
-
-    @cached_property
-    def written_sources(self) -> frozenset[SourceIndex]:
-        '''The sources whose text the field writes, on their own or where they are included.'''
-        return frozenset(source for source in self.texts if source not in self.only_when_included or source in self.included_sources)
 
     def write(self, source: SourceIndex, ancestors: frozenset[SourceIndex]) -> str:
         '''The text of one source, with its references written out. A source already being written higher
@@ -1080,9 +1087,9 @@ class VariantContext:
         writes the state another source asks the same ingredient for. What the needed feature rows it
         replaces ask of it comes first, both for the locations and for the states, and an ingredient no
         source asks anything of falls back to the defaults of its kind.'''
-        states = self.initial_states.of(ingredient, ())
+        states: Sequence[SourcedState] = self.initial_states.of(ingredient, ())
         rows = [state.row for state in states]
-        asked = self.overrides.of(ingredient, NeededFeatureOverride())
+        asked: NeededFeatureOverride = self.overrides.of(ingredient, NeededFeatureOverride())
         asked_states = [SourcedState(self.source_of_combo[row.combo_id], row) for row in asked.rows]
         inherited_locations = merge_zone_locations(rows) if rows else default_zone_locations(self.data, ingredient)
         ingredient.zone_locations = asked.zone_locations() or inherited_locations

@@ -7,14 +7,14 @@ from typing import Iterable, Sequence
 from common.serializers import CardInDeck as RawCardInDeck
 from common.abstractions import Deck as RawDeck
 from django.db.models import Case, F, Q, QuerySet, Sum, When
-from django.db.models.functions import Coalesce, Greatest, Lower
+from django.db.models.functions import Greatest, Lower
 from django.template import loader
 from djangorestframework_camel_case.render import CamelCaseBrowsableAPIRenderer
 from rest_framework import parsers
 from rest_framework.views import APIView
 from rest_framework.request import Request
 from common.serializers import DeckSerializer as RawDeckSerializer
-from spellbook.models import Card, Template, TemplateInVariant, Variant, merge_color_identities, strip_accents
+from spellbook.models import Card, CardInVariant, TemplateInVariant, TemplateMatch, Variant, merge_color_identities, strip_accents
 from spellbook.variants.multiset import Multiset, FrozenMultiset
 from website.views import PlainTextDeckListParser
 
@@ -72,20 +72,13 @@ class Deck:
 
         Both kinds of template are counted the same way, out of the cards each was resolved to: one
         defined by a query is no longer assumed to be present, it is present as many times as the deck
-        holds a card that query found.'''
-        quantity_by_card_id = [(card.pk, quantity) for card, quantity in self.cards.items()]
-        template_id_list = Template.objects \
-            .values('pk') \
-            .annotate(
-                quantity_in_deck=Coalesce(
-                    Sum(quantity_in_deck('templatematch__card_id', quantity_by_card_id)),
-                    0,
-                ),
-            ) \
-            .filter(
-                quantity_in_deck__gte=1,
-            ) \
-            .values_list('pk', 'quantity_in_deck')
+        holds a card that query found. Only the matches of the deck's own cards are read.'''
+        quantity_by_card_id = {card.pk: quantity for card, quantity in self.cards.items()}
+        template_id_list = TemplateMatch.objects \
+            .filter(card_id__in=quantity_by_card_id.keys()) \
+            .values_list('template_id') \
+            .order_by() \
+            .annotate(quantity_in_deck=Sum(quantity_in_deck('card_id', quantity_by_card_id.items())))
         return FrozenMultiset[int]({template_id: quantity for template_id, quantity in template_id_list})
 
 
@@ -190,52 +183,38 @@ class DecklistAPIView(APIView):
 def find_variants(deck: Deck, missing=1) -> Sequence[str]:
     '''The ids of the variants the deck is short of at most `missing` copies of an ingredient.
 
-    The card side counts from Variant, not from CardInVariant, so that a variant asking for templates
-    alone is still reached; the template side goes unnarrowed, so that too many missing templates stays
-    distinct from none at all. A list, because as a subquery PostgreSQL re-runs it once per worker.'''
-    missing_cards = dict[str, int](
-        Variant.objects
-        .values_list('pk')
-        .order_by()
-        .annotate(
-            missing_count=Coalesce(
-                Sum(
-                    Greatest(
-                        F('cardinvariant__quantity') - quantity_in_deck('cardinvariant__card_id', deck.used_cards.items()),
-                        0,
-                    ),
-                ),
-                0,
-            ),
-        )
-        .filter(
-            missing_count__lte=missing,
-        )
-        .values_list('pk', 'missing_count')
-    )
-    if not missing_cards:
-        return []
-
-    missing_templates = dict[str, int](
-        TemplateInVariant.objects
+    The cards are counted only for the variants using a card of the deck: any other variant is short
+    of all of its cards, its `card_count` less its `template_count`, which has an index of its own. The
+    templates are counted only for the variants the cards leave in. A list, because as a subquery
+    PostgreSQL re-runs it once per worker.'''
+    reached = CardInVariant.objects.filter(card_id__in=deck.used_cards.distinct_elements()).values('variant_id')
+    missing_counts = dict[str, int](
+        CardInVariant.objects
+        .filter(variant_id__in=reached)
         .values_list('variant_id')
         .order_by()
-        .annotate(
-            missing_count=Coalesce(
-                Sum(
-                    Greatest(
-                        F('quantity') - quantity_in_deck('template_id', deck.templates.items()),
-                        0,
-                    ),
-                ),
-                0,
-            ),
-        )
-        .values_list('variant_id', 'missing_count')
+        .annotate(missing_count=Sum(Greatest(F('quantity') - quantity_in_deck('card_id', deck.used_cards.items()), 0)))
+        .filter(missing_count__lte=missing)
     )
+    asking_for_few_cards = (
+        Variant.objects
+        .annotate(cards_needed=F('card_count') - F('template_count'))
+        .filter(cards_needed__lte=missing)
+        .order_by()
+        .values_list('pk', 'cards_needed')
+    )
+    for variant_id, cards_needed in asking_for_few_cards:
+        missing_counts.setdefault(variant_id, cards_needed)
+    if not missing_counts:
+        return []
 
-    return [
-        variant_id
-        for variant_id, missing_count in missing_cards.items()
-        if missing_count + missing_templates.get(variant_id, 0) <= missing
-    ]
+    missing_templates = (
+        TemplateInVariant.objects
+        .filter(variant_id__in=list(missing_counts))
+        .values_list('variant_id')
+        .order_by()
+        .annotate(missing_count=Sum(Greatest(F('quantity') - quantity_in_deck('template_id', deck.templates.items()), 0)))
+    )
+    for variant_id, missing_count in missing_templates:
+        missing_counts[variant_id] += missing_count
+    return [variant_id for variant_id, missing_count in missing_counts.items() if missing_count <= missing]

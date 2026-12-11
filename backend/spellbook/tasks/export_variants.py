@@ -66,8 +66,9 @@ def fetch_in_id_order(queryset: QuerySet[_M], ids: Sequence[str]) -> list[_M]:
 def serialize_variants_chunk(ids: list[str], export: bool, progress: CountFunction) -> Iterable[str]:
     for i in range(0, len(ids), DEFAULT_BATCH_SIZE):
         batch = ids[i:i + DEFAULT_BATCH_SIZE]
-        variants = fetch_in_id_order(VariantSerializer.prefetch_related(Variant.objects.all()), batch)
-        Variant.objects.bulk_serialize(objs=variants, serializer=VariantSerializer)
+        # defer(None) loads the stored representation, so that only the variants whose representation changed are written
+        variants = fetch_in_id_order(VariantSerializer.prefetch_related(Variant.objects.defer(None)), batch)
+        Variant.objects.bulk_serialize(objs=variants, serializer=VariantSerializer, changed_only=True)
         if export:
             yield json_array_items([prepare_variant(v) for v in variants])
         del variants

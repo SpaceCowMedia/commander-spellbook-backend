@@ -15,7 +15,7 @@ from spellbook.variants.multiset import FrozenMultiset
 from spellbook.variants.variant_data import Data
 from spellbook.variants import variants_generator
 from spellbook.variants.variants_generator import get_variants_from_graph
-from spellbook.variants.replacements import IngredientPositions, InitialStates, NeededFeatureOverrides, SourcedState, UsedFaces, VariantContext
+from spellbook.variants.replacements import IngredientPositions, InitialStates, NeededFeatureOverrides, SourcedState, UsedFaces, VariantContext, VariantSources
 from spellbook.variants.replacements import get_default_zone_location_for_card, merge_used_faces
 from spellbook.variants.variants_generator import generate_variants, subtract_features
 from spellbook.variants.variants_generator import sync_variant_aliases, restore_variants
@@ -238,7 +238,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
             ('Non-legendary face not cut before comma: [[FLDFC#1]]', 'Non-legendary face not cut before comma: Enchanted Front, with Words'),
         ]
         data = Data()
-        context = VariantContext.build(data, replacements, [combo], [], [])
+        context = VariantContext.build(replacements, VariantSources(data, [combo], [], []))
         for test in tests:
             self.assertEqual(context.apply(test[0], combo.id), test[1])
         # When the used_face field is specified, the placeholder defaults to that half of the name,
@@ -249,7 +249,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
             ('Used face is cut before comma as well: [[FLDFC]]', 'Used face is cut before comma as well: The Lord'),
         ]
         for test in face_tests:
-            context = VariantContext.build(data, replacements, [combo], [], [], IngredientPositions(cards={dfc_card.number: 1, legendary_face_card.number: 2}))
+            context = VariantContext.build(replacements, VariantSources(data, [combo], [], []), IngredientPositions(cards={dfc_card.number: 1, legendary_face_card.number: 2}))
             self.assertEqual(context.apply(test[0], combo.id), test[1])
         # an alias is known only to the text defining it
         self.assertEqual(context.apply('alias defined here: [[FA|XYZ]]', combo.id), 'alias defined here: A A')
@@ -281,7 +281,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
             dict([untapper_replacement, landfall_replacement]),
         ):
             with self.subTest(replacements=list(replacements)):
-                context = VariantContext.build(data, replacements, [combo, other_combo], [], [])
+                context = VariantContext.build(replacements, VariantSources(data, [combo, other_combo], [], []))
                 self.assertEqual(context.apply(text, combo.id), 'Landfall Card then Untapper Card')
                 # The same text renders against the needed features of the combo it belongs to
                 self.assertEqual(context.apply(text, other_combo.id), 'Untapper Card then Landfall Card')
@@ -425,7 +425,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
             FeatureWithAttributes(feature, frozenset({untapper.id})): [([untapper_card], [])],
         }
 
-        context = VariantContext.build(Data(), replacements, [combo], [], [])
+        context = VariantContext.build(replacements, VariantSources(Data(), [combo], [], []))
 
         self.assertEqual(context.apply('[[FDealt$1]] then [[FDealt$2]]', combo.id), 'Untapper Card then Landfall Card')
         self.assertEqual(self.render_zone_locations(context, [untapper_card, landfall_card]), [ZoneLocation.GRAVEYARD, ZoneLocation.HAND])
@@ -450,7 +450,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         }
         positions = IngredientPositions(cards={card_number(first): 1, card_number(second): 2})
 
-        context = VariantContext.build(Data(), replacements, [banishing, picking], [], [], positions)
+        context = VariantContext.build(replacements, VariantSources(Data(), [banishing, picking], [], []), positions)
 
         self.assertEqual(context.apply('[[FBanish$1]] then [[FBanish$2]]', banishing.id), 'Listed First then Listed Second')
         self.assertEqual(context.apply('[[FPick$1]] then [[FPick$2]]', picking.id), 'Listed First then Listed Second')
@@ -465,7 +465,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         for producers, expected in ((cards, [ZoneLocation.GRAVEYARD, ZoneLocation.HAND, both]), (cards[:1], [both])):
             with self.subTest(producers=len(producers)):
                 replacements = {FeatureWithAttributes(feature, frozenset()): [([card], []) for card in producers]}
-                context = VariantContext.build(Data(), replacements, [combo], [], [])
+                context = VariantContext.build(replacements, VariantSources(Data(), [combo], [], []))
                 self.assertEqual(self.render_zone_locations(context, producers), expected)
 
     def test_a_combo_text_sees_only_the_producers_its_own_rows_accept(self):
@@ -484,7 +484,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
             FeatureWithAttributes(feature, frozenset({landfall.id})): [([landfall_card], [])],
         }
 
-        context = VariantContext.build(Data(), replacements, [combo, other_combo], [], [])
+        context = VariantContext.build(replacements, VariantSources(Data(), [combo, other_combo], [], []))
 
         text = '[[FAsked]], [[FAsked$2]], [[FAsked$Afterlife]]'
         self.assertEqual(context.apply(text, combo.id), 'Landfall Card, , ')
@@ -1887,3 +1887,127 @@ class LineReferenceTests(TextSourcesTestCase):
         main = self.make_main(number, description=f'Cast it.\n{format_feature_reference("3", key="description")}\nRepeat from step {format_line_reference(2)}.')
 
         self.assertEqual(self.description_of(main), 'Cast it.\nmake three mana\nRepeat from step 2.')
+
+
+class IngredientOrderTests(SpellbookTestCase):
+    '''A variant lists its least replaceable ingredients first: the ones of its generator combos, then the
+    ones satisfying their needed rows, depth by depth, in the order the combos list them. The cards are
+    created in an order their numbers alone would list differently.'''
+
+    def setUp(self):
+        super().setUp()
+        self.result = Feature.objects.create(name='Order Result', status=Feature.Status.STANDALONE)
+
+    def cards(self, *names: str) -> dict[str, Card]:
+        return {name: curated_card(name=name, type_line='Creature') for name in names}
+
+    def feature(self, name: str) -> Feature:
+        return Feature.objects.create(name=name, status=Feature.Status.HIDDEN_UTILITY)
+
+    def combo(self, status: str, cards: list[Card], needs: tuple[Feature, ...], produces: tuple[Feature, ...], templates: tuple[Template, ...]) -> Combo:
+        combo = Combo.objects.create(status=status)
+        for order, card in enumerate(cards, start=1):
+            CardInCombo.objects.create(combo=combo, card=card, order=order, zone_locations=ZoneLocation.BATTLEFIELD)
+        for order, template in enumerate(templates, start=1):
+            combo.templateincombo_set.create(template=template, order=order, zone_locations=ZoneLocation.BATTLEFIELD)
+        for order, feature in enumerate(needs, start=1):
+            FeatureNeededInCombo.objects.create(combo=combo, feature=feature, order=order)
+        combo.produces.add(*produces)
+        return combo
+
+    def generator(self, cards: list[Card], *needs: Feature, templates: tuple[Template, ...] = ()) -> Combo:
+        return self.combo(Combo.Status.GENERATOR, cards, needs, (self.result,), templates)
+
+    def utility(self, cards: list[Card], *produces: Feature, needs: tuple[Feature, ...] = (), templates: tuple[Template, ...] = ()) -> Combo:
+        return self.combo(Combo.Status.UTILITY, cards, needs, produces, templates)
+
+    def variant_of(self, generator: Combo) -> Variant:
+        self.generate_variants()
+        return Variant.objects.get(of=generator)
+
+    def card_names(self, generator: Combo) -> list[str]:
+        return [use.card.name for use in self.variant_of(generator).cardinvariant_set.order_by('order')]
+
+    def test_a_generator_keeps_its_own_order(self):
+        c = self.cards('B', 'A')
+        generator = self.generator([c['A'], c['B']])
+        self.assertEqual(self.card_names(generator), ['A', 'B'])
+
+    def test_utility_combos_follow_the_rows_needing_them(self):
+        c = self.cards('E', 'F', 'A', 'B', 'C')
+        first, second = self.feature('Order F1'), self.feature('Order F2')
+        self.utility([c['B'], c['C']], first)
+        self.utility([c['E'], c['F']], second)
+        generator = self.generator([c['A']], first, second)
+        self.assertEqual(self.card_names(generator), ['A', 'B', 'C', 'E', 'F'])
+
+    def test_a_combo_needed_by_a_utility_combo_comes_after_it(self):
+        c = self.cards('C', 'D', 'A', 'B')
+        outer, inner = self.feature('Order Outer'), self.feature('Order Inner')
+        self.utility([c['C'], c['D']], inner)
+        self.utility([c['B']], outer, needs=(inner,))
+        generator = self.generator([c['A']], outer)
+        self.assertEqual(self.card_names(generator), ['A', 'B', 'C', 'D'])
+
+    def test_features_of_cards_follow_the_rows_needing_them(self):
+        c = self.cards('Z', 'Y', 'A')
+        first, second = self.feature('Order F1'), self.feature('Order F2')
+        FeatureOfCard.objects.create(card=c['Y'], feature=first, zone_locations=ZoneLocation.BATTLEFIELD)
+        FeatureOfCard.objects.create(card=c['Z'], feature=second, zone_locations=ZoneLocation.BATTLEFIELD)
+        generator = self.generator([c['A']], first, second)
+        self.assertEqual(self.card_names(generator), ['A', 'Y', 'Z'])
+
+    def test_a_feature_of_a_card_is_met_like_a_one_card_combo(self):
+        c = self.cards('B', 'Y', 'A')
+        first, second = self.feature('Order F1'), self.feature('Order F2')
+        FeatureOfCard.objects.create(card=c['Y'], feature=first, zone_locations=ZoneLocation.BATTLEFIELD)
+        self.utility([c['B']], second)
+        generator = self.generator([c['A']], first, second)
+        self.assertEqual(self.card_names(generator), ['A', 'Y', 'B'])
+
+    def test_a_card_shared_by_two_combos_keeps_its_place(self):
+        c = self.cards('X', 'C', 'A', 'B')
+        first, second = self.feature('Order F1'), self.feature('Order F2')
+        self.utility([c['B'], c['X']], first)
+        self.utility([c['X'], c['C']], second)
+        generator = self.generator([c['A']], first, second)
+        self.assertEqual(self.card_names(generator), ['A', 'B', 'X', 'C'])
+
+    def test_deeper_requirements_come_after_shallower_ones(self):
+        c = self.cards('X', 'C', 'A', 'B')
+        first, second, deeper = self.feature('Order F1'), self.feature('Order F2'), self.feature('Order F3')
+        self.utility([c['X']], deeper)
+        self.utility([c['B']], first, needs=(deeper,))
+        self.utility([c['C']], second)
+        generator = self.generator([c['A']], first, second)
+        self.assertEqual(self.card_names(generator), ['A', 'B', 'C', 'X'])
+
+    def test_a_combo_adding_results_does_not_move_its_cards(self):
+        c = self.cards('C', 'A', 'B')
+        needed = self.feature('Order F1')
+        extra = Feature.objects.create(name='Order Extra Result', status=Feature.Status.STANDALONE)
+        self.utility([c['B'], c['C']], needed)
+        self.utility([c['C']], extra)
+        generator = self.generator([c['A']], needed)
+        self.assertEqual(self.card_names(generator), ['A', 'B', 'C'])
+
+    def test_the_most_compact_producer_of_a_row_comes_first(self):
+        c = self.cards('B', 'C', 'Y', 'A')
+        first, second = self.feature('Order F1'), self.feature('Order F2')
+        FeatureOfCard.objects.create(card=c['Y'], feature=first, zone_locations=ZoneLocation.BATTLEFIELD)
+        self.utility([c['B'], c['C']], first)
+        self.utility([c['Y'], c['B'], c['C']], second)
+        generator = self.generator([c['A']], first, second)
+        self.assertEqual(self.card_names(generator), ['A', 'Y', 'B', 'C'])
+
+    def test_templates_follow_the_same_walk(self):
+        c = self.cards('C', 'B', 'A')
+        first_template = Template.objects.create(name='Order Template One')
+        second_template = Template.objects.create(name='Order Template Two')
+        first, second = self.feature('Order F1'), self.feature('Order F2')
+        self.utility([c['B']], first, templates=(first_template,))
+        self.utility([c['C']], second, templates=(second_template,))
+        generator = self.generator([c['A']], first, second)
+        variant = self.variant_of(generator)
+        self.assertEqual([requirement.template.name for requirement in variant.templateinvariant_set.order_by('order')], ['Order Template One', 'Order Template Two'])
+        self.assertEqual([use.card.name for use in variant.cardinvariant_set.order_by('order')], ['A', 'B', 'C'])

@@ -1,5 +1,5 @@
 import re
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from itertools import chain, count
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
@@ -137,6 +137,56 @@ def roots_of(data: Data, sources: Sequence[TextSource], generator_combo_ids: Col
     return roots
 
 
+class VariantSources:
+    '''The sources of a variant, and which of them produce each feature: what every walk of the variant
+    follows, from a needed row down to the sources satisfying it.'''
+
+    def __init__(self, data: Data, generator_combos: Sequence[Combo], other_combos: Sequence[Combo], feature_of_cards: Sequence[FeatureOfCard]) -> None:
+        self.data = data
+        self.combos = [*generator_combos, *other_combos]
+        self.generator_combo_ids = frozenset(combo.id for combo in generator_combos)
+        self.sources, self.overrides = collect_sources(data, feature_of_cards, self.combos)
+        # the sources producing each feature, in source order, by the attributes they produce it with
+        self.producers = dict[featureid, dict[frozenset[int], list[SourceIndex]]]()
+        for index, source in enumerate(self.sources):
+            for feature_id, attributes in produced_features(data, source):
+                self.producers.setdefault(feature_id, {}).setdefault(attributes, []).append(index)
+
+    def producers_of(self, row: FeatureNeededInCombo, among: Collection[SourceIndex] | None = None) -> list[tuple[SourceIndex, FeatureWithAttributes]]:
+        '''The sources producing the feature a row needs with attributes it accepts, among the given ones
+        if any, along with the feature as they produce it.'''
+        matcher = self.data.feature_needed_in_combo_to_attributes_matcher[row.id]
+        feature = self.data.id_to_feature[row.feature_id]
+        result: list[tuple[SourceIndex, FeatureWithAttributes]] = []
+        for attributes, producers in self.producers.get(row.feature_id, {}).items():
+            if matcher.matches(attributes):
+                produced = FeatureWithAttributes(feature, attributes)
+                for producer in producers:
+                    if among is None or producer in among:
+                        result.append((producer, produced))
+        return result
+
+    def producing(self, feature: FeatureWithAttributes) -> list[SourceIndex]:
+        '''The sources producing a feature with exactly its attributes.'''
+        return self.producers.get(feature.feature.id, {}).get(feature.attributes, [])
+
+    def ingredients_of(self, index: SourceIndex) -> tuple[dict[cardid, int], dict[templateid, int]]:
+        '''The cards and templates a source lists, in order, with their copies: a feature of a card lists
+        that card alone.'''
+        source = self.sources[index]
+        if isinstance(source, FeatureOfCard):
+            return {source.card_id: source.quantity}, {}
+        if isinstance(source, Combo):
+            return {row.card_id: row.quantity for row in self.data.combo_to_cards[source.id]}, {row.template_id: row.quantity for row in self.data.combo_to_templates[source.id]}
+        return {}, {}
+
+    def compactness(self, index: SourceIndex) -> tuple[int, tuple[cardid, ...], tuple[templateid, ...], SourceIndex]:
+        '''How a source ranks among the others satisfying the same row: the fewer copies of ingredients it
+        lists the sooner, then by the ingredients it lists, then in source order.'''
+        cards, templates = self.ingredients_of(index)
+        return sum(cards.values()) + sum(templates.values()), tuple(cards), tuple(templates), index
+
+
 # ---------------------------------------------------------------------------
 # What a feature provides: dictionaries of keys
 # ---------------------------------------------------------------------------
@@ -216,15 +266,12 @@ class DictionaryBuilder:
     '''Builds what each source of a variant provides out of its own texts, the names of its ingredients
     and what its needed rows reach, each overridden by its row.'''
 
-    def __init__(self, data: Data, sources: Sequence[TextSource], overrides: Mapping[tuple[Model, Key], Sequence[SourceIndex]], positions: 'IngredientPositions') -> None:
-        self.data = data
-        self.sources = sources
-        self.overrides = overrides
+    def __init__(self, variant_sources: VariantSources, positions: 'IngredientPositions') -> None:
+        self.data = variant_sources.data
+        self.variant_sources = variant_sources
+        self.sources = variant_sources.sources
+        self.overrides = variant_sources.overrides
         self.positions = positions
-        self.producers = dict[featureid, list[tuple[SourceIndex, frozenset[int]]]]()
-        for index, source in enumerate(sources):
-            for feature_id, attributes in produced_features(data, source):
-                self.producers.setdefault(feature_id, []).append((index, attributes))
 
     def item_of(self, row: Model, owner: SourceIndex, combo_id: comboid | None) -> Callable[[Key, str], Item]:
         '''How the texts a row overrides become items: a text of a variant is the source it was collected
@@ -285,22 +332,8 @@ class DictionaryBuilder:
 
     def fits(self, index: SourceIndex, cards: frozenset[cardid], templates: frozenset[templateid]) -> bool:
         '''Whether every ingredient of a source is in a way.'''
-        source = self.sources[index]
-        if isinstance(source, FeatureOfCard):
-            return source.card_id in cards
-        assert isinstance(source, Combo)
-        return all(row.card_id in cards for row in self.data.combo_to_cards[source.id]) \
-            and all(row.template_id in templates for row in self.data.combo_to_templates[source.id])
-
-    def producers_of(self, row: FeatureNeededInCombo, among: Collection[SourceIndex] | None = None) -> list[tuple[SourceIndex, FeatureWithAttributes]]:
-        '''The sources producing the feature a row needs with attributes it accepts, among the given ones
-        if any, along with the feature as they produce it.'''
-        matcher = self.data.feature_needed_in_combo_to_attributes_matcher[row.id]
-        return [
-            (producer, FeatureWithAttributes(self.data.id_to_feature[row.feature_id], attributes))
-            for producer, attributes in self.producers.get(row.feature_id, ())
-            if (among is None or producer in among) and matcher.matches(attributes)
-        ]
+        listed_cards, listed_templates = self.variant_sources.ingredients_of(index)
+        return listed_cards.keys() <= cards and listed_templates.keys() <= templates
 
     def as_producer(self, index: SourceIndex, feature: FeatureWithAttributes, dictionary: Dictionary) -> Dictionary:
         '''What a source brings as the producer of a feature: a combo overrides it with the row
@@ -320,7 +353,7 @@ class DictionaryBuilder:
                 if index in satisfiable:
                     continue
                 source = self.sources[index]
-                if isinstance(source, FeatureOfCard) or isinstance(source, Combo) and all(self.producers_of(row, satisfiable) for row in self.data.combo_to_needed_features[source.id]):
+                if isinstance(source, FeatureOfCard) or isinstance(source, Combo) and all(self.variant_sources.producers_of(row, satisfiable) for row in self.data.combo_to_needed_features[source.id]):
                     satisfiable.add(index)
                     changed = True
         return satisfiable
@@ -348,7 +381,7 @@ class DictionaryBuilder:
             reached = {
                 row.id: combine(
                     self.as_producer(producer, feature, dictionary)
-                    for producer, feature in self.producers_of(row, satisfiable)
+                    for producer, feature in self.variant_sources.producers_of(row, satisfiable)
                     if (dictionary := brought(producer)) is not None
                 )
                 for row in self.data.combo_to_needed_features[source.id]
@@ -358,8 +391,8 @@ class DictionaryBuilder:
             return walked[index]
 
         dictionaries = list[Dictionary]()
-        for index, attributes in self.producers.get(way.feature.feature.id, ()):
-            if attributes == way.feature.attributes and index in satisfiable:
+        for index in self.variant_sources.producing(way.feature):
+            if index in satisfiable:
                 dictionary = brought(index)
                 assert dictionary is not None
                 dictionaries.append(self.as_producer(index, way.feature, dictionary))
@@ -404,7 +437,7 @@ class DictionaryBuilder:
                 overridden(ingredient)
             for needed in self.data.combo_to_needed_features[source.id]:
                 if not overridden(needed):
-                    to_visit.extend(self.producers_of(needed))
+                    to_visit.extend(self.variant_sources.producers_of(needed))
         return frozenset(written)
 
 
@@ -550,12 +583,46 @@ def card_number(card: Card) -> int:
     return card.number
 
 
+def positions_by_rank(ingredients: Iterable[int], ranks: Mapping[int, int]) -> dict[int, int]:
+    '''Positions from 1 in the order of the ranks, an unranked ingredient last in its given order.'''
+    ordered = sorted(ingredients, key=lambda ingredient: ranks.get(ingredient, len(ranks)))
+    return {ingredient: position for position, ingredient in enumerate(ordered, start=1)}
+
+
 @dataclass(frozen=True)
 class IngredientPositions:
     '''Where each ingredient of the variant is displayed. This orders the ways of producing the same
     feature and the names of a way, so that a text names them the way the reader sees them listed.'''
     cards: Mapping[cardid, int] = field(default_factory=dict)
     templates: Mapping[templateid, int] = field(default_factory=dict)
+
+    @classmethod
+    def walk(cls, sources: VariantSources, cards: Iterable[cardid], templates: Iterable[templateid]) -> 'IngredientPositions':
+        '''The least replaceable ingredients first. The walk starts from the generator combos and goes
+        down to the sources satisfying each needed row, breadth first, so that an ingredient is placed at
+        the depth it is first needed at, in the order the combos list their ingredients and their needed
+        rows. The sources satisfying the same row are met by compactness. An ingredient no walk reaches,
+        which the graph never yields, comes last.'''
+        queue = deque(index for index, source in enumerate(sources.sources) if isinstance(source, Combo) and source.id in sources.generator_combo_ids)
+        met = set(queue)
+        card_ranks = dict[cardid, int]()
+        template_ranks = dict[templateid, int]()
+        while queue:
+            index = queue.popleft()
+            listed_cards, listed_templates = sources.ingredients_of(index)
+            for card_id in listed_cards:
+                card_ranks.setdefault(card_id, len(card_ranks))
+            for template_id in listed_templates:
+                template_ranks.setdefault(template_id, len(template_ranks))
+            source = sources.sources[index]
+            if not isinstance(source, Combo):
+                continue
+            for row in sources.data.combo_to_needed_features[source.id]:
+                for producer in sorted({producer for producer, _ in sources.producers_of(row)}, key=sources.compactness):
+                    if producer not in met:
+                        met.add(producer)
+                        queue.append(producer)
+        return cls(cards=positions_by_rank(cards, card_ranks), templates=positions_by_rank(templates, template_ranks))
 
     @property
     def last(self) -> int:
@@ -965,34 +1032,30 @@ class VariantContext:
     @classmethod
     def build(
         cls,
-        data: Data,
         replacements: Mapping[FeatureWithAttributes, Sequence[Recipe]],
-        generator_combos: Sequence[Combo],
-        other_combos: Sequence[Combo],
-        needed_feature_of_cards: Sequence[FeatureOfCard],
+        sources: VariantSources,
         positions: IngredientPositions = IngredientPositions(),
     ) -> 'VariantContext':
         '''Builds the context of a variant from the ways of producing its features, its sources and where
         its ingredients are displayed. The states collected for a card give the face it is used by, which
         is what makes a card used by one face show that half of its name.'''
-        needed_combos = [*generator_combos, *other_combos]
-        sources, overrides = collect_sources(data, needed_feature_of_cards, needed_combos)
-        initial_states = InitialStates.collect(data, sources, positions)
-        builder = DictionaryBuilder(data, sources, overrides, positions)
+        data = sources.data
+        initial_states = InitialStates.collect(data, sources.sources, positions)
+        builder = DictionaryBuilder(sources, positions)
         alternatives = way_alternatives(data, replacements, positions)
         for offered in alternatives.values():
             for alternative in offered:
                 builder.walk(alternative.way)
-        index, reached = index_of(data, needed_rows_by_feature(data, needed_combos), alternatives)
-        roots = roots_of(data, sources, {combo.id for combo in generator_combos})
+        index, reached = index_of(data, needed_rows_by_feature(data, sources.combos), alternatives)
+        roots = roots_of(data, sources.sources, sources.generator_combo_ids)
         return cls(
             data=data,
             index=index,
-            sources=sources,
+            sources=sources.sources,
             written_by_default={key: builder.written_by_default(roots, key) for key in TEXT_KEYS},
-            used_faces=UsedFaces.collect(data, sources, initial_states),
+            used_faces=UsedFaces.collect(data, sources.sources, initial_states),
             initial_states=initial_states,
-            overrides=NeededFeatureOverrides.collect(data, needed_combos, reached),
+            overrides=NeededFeatureOverrides.collect(data, sources.combos, reached),
         )
 
     def knows(self, combo_id: comboid | None, reference: re.Match[str]) -> bool:

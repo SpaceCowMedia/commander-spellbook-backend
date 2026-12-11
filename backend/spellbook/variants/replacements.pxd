@@ -26,6 +26,20 @@ cdef class Override:
     cdef readonly bint is_mana_needed_an_accurate_minimum
 
 
+cdef class VariantSources:
+    cdef readonly Data data
+    cdef readonly list combos
+    cdef readonly frozenset generator_combo_ids
+    cdef readonly list sources
+    cdef readonly dict overrides
+    cdef readonly dict producers
+
+    cpdef list producers_of(self, object row, object among=*)
+    cpdef list producing(self, object feature)
+    cpdef tuple ingredients_of(self, Py_ssize_t index)
+    cpdef tuple compactness(self, Py_ssize_t index)
+
+
 cdef class Item:
     cdef readonly tuple order
     cdef readonly object source
@@ -59,10 +73,10 @@ cdef class IngredientPositions:
 
 cdef class DictionaryBuilder:
     cdef readonly Data data
+    cdef readonly VariantSources variant_sources
     cdef readonly list sources
     cdef readonly dict overrides
     cdef readonly IngredientPositions positions
-    cdef readonly dict producers
 
     cpdef dict own(self, Py_ssize_t index)
     cpdef dict card(self, object card)
@@ -71,7 +85,7 @@ cdef class DictionaryBuilder:
     cpdef dict combo(self, Py_ssize_t index, object reached)
     cpdef object produced_row(self, Py_ssize_t index, object feature)
     cpdef dict produced(self, Py_ssize_t index, object feature, dict dictionary)
-    cpdef list producers_of(self, object row, object among=*)
+    cpdef bint fits(self, Py_ssize_t index, frozenset cards, frozenset templates)
     cpdef dict as_producer(self, Py_ssize_t index, object feature, dict dictionary)
 
 

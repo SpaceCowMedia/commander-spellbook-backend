@@ -2,7 +2,7 @@ import gc
 import logging
 from dataclasses import dataclass, field
 from itertools import chain
-from typing import Callable, Iterable, Sequence, TypeVar
+from typing import Callable, Iterable, Mapping, Sequence, TypeVar
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.db import transaction
@@ -11,7 +11,7 @@ from .multiset import FrozenMultiset
 from .variant_data import Data, CardInVariantRow, TemplateInVariantRow, FeatureProducedByVariantRow
 from .variant_set import VariantSet, cardid, templateid
 from .combo_graph import FeatureWithAttributes, Graph, GraphError, featureid
-from .replacements import IngredientPositions, VariantContext
+from .replacements import IngredientPositions, VariantContext, VariantSources
 from .generation_tracking import (
     GenerationPlan, GenerationScope, plan_full_generation, plan_incremental_generation,
     compute_fingerprints, load_stored_fingerprints, store_fingerprints,
@@ -265,11 +265,10 @@ def _ingredient_changed(ingredient: CardInVariant | TemplateInVariant, row: Card
     return False
 
 
-def order_ingredients(ingredients: dict[int, _I], ordering: dict[int, tuple[int, int, int, int]]) -> list[_I]:
-    result = [ingredients[key] for key in sorted(ordering, key=lambda k: ordering[k], reverse=True)]
-    for i, ingredient in enumerate(result, start=1):
-        ingredient.order = i
-    return result
+def order_ingredients(ingredients: dict[int, _I], positions: Mapping[int, int]) -> list[_I]:
+    for key, ingredient in ingredients.items():
+        ingredient.order = positions[key]
+    return sorted(ingredients.values(), key=lambda ingredient: ingredient.order)
 
 
 def _restore_variant(
@@ -324,26 +323,11 @@ def _restore_variant(
             template_in_variant.order = 0  # will be updated later
         requires[template_in_variant.template_id] = template_in_variant
 
-    # Ordering ingredients by ascending replaceability and ascending order in combos.
-    # This runs before the text fields are regenerated because the replacements of a feature
-    # are listed in the display order of the ingredients that provide them.
-    cards_ordering: dict[int, tuple[int, int, int, int]] = {c: (0, 0, 0, 0) for c in uses}
-    templates_ordering: dict[int, tuple[int, int, int, int]] = {t: (0, 0, 0, 0) for t in requires}
-    for combos, is_generator in ((generator_combos, True), (other_combos, False)):
-        for combo in combos:
-            for i, card_in_combo in enumerate(reversed(data.combo_to_cards[combo.id]), start=1):
-                if card_in_combo.card_id in cards_ordering:
-                    t = cards_ordering[card_in_combo.card_id]
-                    cards_ordering[card_in_combo.card_id] = (t[0] + 1, t[1] + i, t[2], t[3]) if is_generator else (t[0], t[1], t[2] + 1, t[3] + i)
-            for i, template_in_combo in enumerate(reversed(data.combo_to_templates[combo.id]), start=1):
-                if template_in_combo.template_id in templates_ordering:
-                    t = templates_ordering[template_in_combo.template_id]
-                    templates_ordering[template_in_combo.template_id] = (t[0] + 1, t[1] + i, t[2], t[3]) if is_generator else (t[0], t[1], t[2] + 1, t[3] + i)
-
-    # Materialize ingredients in their final display order before recomputing fields,
-    # so that order-dependent fields (e.g. name) match the persisted ingredient order
-    ordered_uses = order_ingredients(uses, cards_ordering)
-    ordered_requires = order_ingredients(requires, templates_ordering)
+    # The positions come before the texts, which list the ways of producing a feature in display order
+    sources = VariantSources(data, generator_combos, other_combos, needed_feature_of_cards)
+    positions = IngredientPositions.walk(sources, uses, requires)
+    ordered_uses = order_ingredients(uses, positions.cards)
+    ordered_requires = order_ingredients(requires, positions.templates)
 
     if restore_fields:
         # update the variant status
@@ -356,11 +340,7 @@ def _restore_variant(
             ]
             for feature_wth_attributes, recipes in variant_def.feature_replacements.items()
         }
-        positions = IngredientPositions(
-            cards={c.card_id: c.order for c in ordered_uses},
-            templates={t.template_id: t.order for t in ordered_requires},
-        )
-        context = VariantContext.build(data, replacements, generator_combos, other_combos, needed_feature_of_cards, positions)
+        context = VariantContext.build(replacements, sources, positions)
 
         ingredients: list[CardInVariant | TemplateInVariant] = [*ordered_uses, *ordered_requires]
         for ingredient in ingredients:

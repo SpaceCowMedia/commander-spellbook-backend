@@ -4,7 +4,7 @@ from spellbook.variants.multiset import FrozenMultiset
 from spellbook.variants.variant_data import Data
 from spellbook.variants.combo_graph import FeatureWithAttributes, Graph, GraphError, VariantRecipe
 from spellbook.variants.variant_set import VariantIngredients, VariantSet
-from spellbook.variants.replacements import IngredientPositions, VariantContext
+from spellbook.variants.replacements import IngredientPositions, VariantContext, VariantSources
 from spellbook.models.references import format_feature_reference
 from spellbook.tests.testing import SpellbookTestCaseWithSeeding, SpellbookTestCase
 
@@ -1217,11 +1217,13 @@ class ComboGraphReplacementsTest(SpellbookTestCase):
             for feature_with_attributes, recipes in variant.replacements.items()
         }
         context = VariantContext.build(
-            data,
             replacements,
-            [data.id_to_combo[generator]],
-            [data.id_to_combo[c] for c in sorted(variant.needed_combos - {generator})],
-            [data.id_to_feature_of_card[f] for f in sorted(variant.needed_feature_of_cards)],
+            VariantSources(
+                data,
+                [data.id_to_combo[generator]],
+                [data.id_to_combo[c] for c in sorted(variant.needed_combos - {generator})],
+                [data.id_to_feature_of_card[f] for f in sorted(variant.needed_feature_of_cards)],
+            ),
             IngredientPositions(cards={number: number for number in variant.cards.distinct_elements()}),
         )
         return context.apply(format_feature_reference(feature), consumer)

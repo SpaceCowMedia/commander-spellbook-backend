@@ -4,6 +4,8 @@ from spellbook.variants.multiset import FrozenMultiset
 from spellbook.views.utils import Deck, find_variants
 from ..testing import SpellbookTestCaseWithSeeding
 
+MAX_EXHAUSTIVE_DECK_SIZE = 5
+
 
 class FindVariantsTests(SpellbookTestCaseWithSeeding):
     cards: list[Card]
@@ -49,7 +51,8 @@ class FindVariantsTests(SpellbookTestCaseWithSeeding):
         self.assertTrue(any(sum(templates.values()) > 1 for templates in self.variant_templates.values()))
 
     def test_agrees_with_counting_every_ingredient(self):
-        for size in range(len(self.cards) + 1):
+        # every small deck and the deck of every card, so that the seeding can grow without the decks doubling per card
+        for size in (*range(MAX_EXHAUSTIVE_DECK_SIZE + 1), len(self.cards)):
             for held in itertools.combinations(self.cards, size):
                 for copies in (1, 2):
                     deck = self.deck({card: copies for card in held})

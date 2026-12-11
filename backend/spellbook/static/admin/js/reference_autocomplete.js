@@ -102,7 +102,12 @@
         if (!part || selectionStart < start) {
             return null;
         }
-        return { kind: part.kind, feature: part.feature, start, end: runOf(value, caret, part.accepts), token: value.slice(start, caret), key: `${part.kind}:${start}` };
+        // the name goes on past the caret only in a reference closed on its line, as what follows one
+        // still being written is plain text, however much of it could be a name
+        const rest = value.slice(caret).split('\n', 1)[0];
+        const closing = rest.indexOf(CLOSE);
+        const end = closing >= 0 && !rest.slice(0, closing).includes(OPEN) ? runOf(value, caret, part.accepts) : caret;
+        return { kind: part.kind, feature: part.feature, start, end, token: value.slice(start, caret), key: `${part.kind}:${start}` };
     }
 
     // the features the rows of the combo need, with the copies they need of each, read from the selects

@@ -319,6 +319,11 @@ which holds the `DEVVIT_AUTH_TOKEN` secret.
   Directory once approved. Releases that do not change the bot publish nothing, so that each
   review is worth it.
 
+Dependabot bumps `devvit` and `@devvit/web` together, in one pull request, merged automatically
+when every bump in it is a patch. It leaves `@space-cow-media/spellbook-client` alone: it is
+published with every release, and each bump would send the bot to review. Bump it by hand when the
+bot needs a newer API.
+
 ### The CI token
 
 Devvit has no CI credential: the CLI reads the JSON it saves after `devvit login` from

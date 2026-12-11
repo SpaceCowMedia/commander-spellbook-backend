@@ -1,6 +1,6 @@
 {
     "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
-    "name": "spellbook-devvit",
+    "name": "commander-spellbook",
     "server": {
         "dir": "dist/server",
         "entry": "index.cjs"
@@ -43,5 +43,8 @@
     "scripts": {
         "dev": "npm run watch",
         "build": "npm run build"
+    },
+    "dev": {
+        "subreddit": "commander_spellb_dev2"
     }
 }

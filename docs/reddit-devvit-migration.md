@@ -24,7 +24,7 @@ next steps* (r/redditdev):
 
 ## Status
 
-As of 29 November 2026:
+As of 11 December 2026:
 
 - [x] The Python bot is registered as **SpellbookBot** through the
   [app registration form](https://developers.reddit.com/app-registration), which enrolls it in the
@@ -34,8 +34,16 @@ As of 29 November 2026:
   tested in CI, gating releases.
 - [x] It answers mentions of the bot anywhere on Reddit (pending Reddit granting the trigger, see
   below).
-- [ ] Not uploaded to Reddit yet, so it has never run there.
-- [ ] None of the requests to Reddit below are filed yet.
+- [x] Uploaded on 11 December 2026 as [commander-spellbook](https://developers.reddit.com/apps/commander-spellbook),
+  owned by a maintainer's personal account, with the playtest subreddit r/commander_spellb_dev2.
+- [x] Fetch domain requested by the upload: pending.
+- [x] Mention trigger requested through the Beta Feature Request form, which also gave Reddit the
+  app's link.
+- [x] r/Devvit modmail sent about the fetch domain and the username move.
+- [ ] [Terms of Use](https://commanderspellbook.com/terms/) and the Bots section of the
+  [Privacy Policy](https://commanderspellbook.com/privacy-policy/#bots) written in the website
+  repository; to deploy, then save in the app details form.
+- [ ] Never run on Reddit yet: the playtest waits for the fetch domain.
 
 The answers given in the registration form are at the [end of this page](#answers-already-given).
 
@@ -67,14 +75,16 @@ Behaviour that differs from the Python bot, on purpose:
   the same event more than once. The daily post is also limited to one per community per day.
 - **Mentions are answered everywhere**, but only when the comment holds a `{{search}}` or is a
   "thanks"/"good bot" in reply to the bot. Mentions in posts are not delivered by Reddit.
-- **The app name is a placeholder**, `spellbook-devvit`, because u/SpellbookBot is taken by the
-  Python bot. See [the username move](#5-move-the-username).
+- **The app is named `commander-spellbook`**, because u/SpellbookBot is taken by the Python bot.
+  See [the username move](#5-move-the-username).
 
 ## What is left to do
 
 Steps are in order; each says why it comes where it does.
 
 ### 1. Upload the app
+
+*Done on 11 December 2026.*
 
 Uploading creates the app on Reddit, files the fetch domain request, and gives the app its
 address, which several forms ask for. It does not make the app public.
@@ -87,27 +97,34 @@ npx devvit upload
 ```
 
 - Log in with the account that registered SpellbookBot, so that Reddit can tie the registration to
-  the new app. *(Assumption: nothing says this is required, but it cannot hurt.)*
-- The upload prints the app's page, expected to be `https://developers.reddit.com/apps/spellbook-devvit`.
-  If the name is taken, change `name` in `devvit.json` to another placeholder (3–20 characters,
-  lowercase letters, digits and hyphens, starting with a letter) and upload again.
+  the new app. *(Assumption: nothing says this is required, but it cannot hurt.)* That account owns
+  the app: only it can upload, playtest and publish.
+- The first upload does not find the app, so it opens the app creation wizard on
+  developers.reddit.com, where the name is chosen; the name picked there replaces `name` in
+  `devvit.json`. The wizard also changes the project as if it were a new one: it runs `git init` in
+  `bot/reddit-devvit/` (it only looks for a `.git` folder there), rewrites `package.json` (name,
+  version `0.0.0`, license `BSD-3-Clause`), runs `npm i`, and leaves an empty `.env`. Delete the
+  `.git` folder and the `.env`, and restore `package.json` and `package-lock.json`; keep `name`.
+- Then the upload creates a private playtest subreddit and records it in `devvit.json` under
+  `dev.subreddit`.
+- Reddit's servers can time out (`503 first byte timeout`) after the app is created: upload again.
 - If the upload refuses `onMentionInCommentCreate` because the trigger is not granted yet, remove
   that line from `devvit.json`, upload, and put it back once access is granted.
 - An uploaded but unpublished app can only be installed in subreddits with fewer than 200
   subscribers.
 
-Once it is uploaded, answer the follow-up form that asks for the *Developer Platform App Link*
-with the app's page, and *Yes* to *Is your app part of the App Migration Program?*
+The follow-up form that asks for the *Developer Platform App Link* is the Beta Feature Request
+form of [step 4](#4-ask-for-the-mention-trigger).
 
 ### 2. Add Terms and a Privacy Policy
 
 Any app that uses `fetch` must have links to Terms and Conditions and a Privacy Policy saved in the
 app details form, on the app's page. Without them the app cannot be published.
 
-- If commanderspellbook.com already has such pages, link those.
-- Otherwise write them. The facts they need: the app sends Commander Spellbook only the search
-  text between the curly braces; it stores the IDs of the posts and comments it answered for a
-  week, to avoid answering twice; it stores nothing about users.
+The website's pages cover the bots, all of them: the
+[Terms of Use](https://commanderspellbook.com/terms/) and the Bots section of the
+[Privacy Policy](https://commanderspellbook.com/privacy-policy/#bots). Keep the Bots section true
+when a bot changes what it reads, sends or keeps.
 
 ### 3. Ask for the fetch domain
 
@@ -127,7 +144,7 @@ What the rules say:
 - The README must have a *Fetch Domains* section listing each domain and why. The app's README has
   it.
 - Approved domains are listed on
-  `https://developers.reddit.com/apps/spellbook-devvit/developer-settings`.
+  `https://developers.reddit.com/apps/commander-spellbook/developer-settings`.
 
 Send this to [r/Devvit modmail](https://www.reddit.com/message/compose?to=r/Devvit), adjusting the
 app name if the upload gave another:
@@ -137,7 +154,7 @@ app name if the upload gave another:
 > Hi! We are moving our Data API bot to Devvit under the App Migration Program.
 >
 > - Data API app: SpellbookBot (registered), running as u/SpellbookBot
-> - Devvit app: spellbook-devvit
+> - Devvit app: commander-spellbook (https://developers.reddit.com/apps/commander-spellbook)
 > - Domain requested: backend.commanderspellbook.com
 >
 > This is the public REST API of Commander Spellbook (commanderspellbook.com), a free, open-source,
@@ -166,10 +183,11 @@ If nothing moves in a week, ask in the **#data-api-app-migration** channel of th
 Without it the app only works in communities that install it, and today the bot also serves
 r/mtg and r/CompetitiveEDH, which we don't moderate.
 
-- The trigger is limited-access. The migration guide links
-  [this form](https://forms.gle/jVNPNwmUFPCRuEvy8) for Migration Program apps; the trigger's own page
-  links [this one](https://docs.google.com/forms/d/e/1FAIpQLScLU2m-IH9xtt4hqFBNy5AlrswY0pvfvoyTiQREbq_9xDQJkQ/viewform).
-  Use the first.
+- The trigger is limited-access. Request it through the
+  [App Migration Program Beta Feature Request form](https://forms.gle/jVNPNwmUFPCRuEvy8), the one
+  the trigger's own page links too. It asks for the owner's username, the app's link, whether the
+  app is in the Migration Program, the Data API bot's username (`SpellbookBot`), whether the bot
+  replies when summoned and how, and whether it needs external endpoints (no).
 - Text to reuse in the form:
 
   > SpellbookBot answers Magic: The Gathering combo searches written as {{query}} with results from
@@ -186,7 +204,7 @@ r/mtg and r/CompetitiveEDH, which we don't moderate.
 ### 5. Move the username
 
 The app's `name` is also the username of the account it posts as. u/SpellbookBot belongs to the
-Python bot, so the app uses the placeholder `spellbook-devvit`. Reddit's migration guide: *"If you
+Python bot, so the app is named `commander-spellbook`. Reddit's migration guide: *"If you
 want to keep the old app name, use a placeholder Devvit app name during migration. Once you submit
 your port to Reddit, you will have the opportunity to move your Data API app username to your new
 Devvit account."* It also says to plan app-name moves with the Devvit team on Discord.
@@ -195,15 +213,16 @@ Ask Reddit, before the move, whether the Python bot keeps working until it happe
 exactly it stops: the switch-over in step 8 depends on it.
 
 Once the username moves, the mention example in the app's README (`u/SpellbookBot`) becomes true;
-until then, mentions only work as `u/spellbook-devvit`.
+until then, mentions only work as `u/commander-spellbook`.
 
 ### 6. Playtest
 
-Needs a subreddit you moderate with fewer than 200 subscribers, and the domain from step 3.
+Needs the domain from step 3. The upload created the playtest subreddit r/commander_spellb_dev2,
+which `devvit.json` names, so the commands need no subreddit.
 
 ```sh
-npx devvit playtest <test-subreddit>   # installs the app there, reloads it on every change
-npx devvit logs <test-subreddit>       # in another terminal, if the playtest does not show logs
+npx devvit playtest   # installs the app there, reloads it on every change
+npx devvit logs       # in another terminal, if the playtest does not show logs
 ```
 
 Check, in the test subreddit:
@@ -352,8 +371,6 @@ None of these could be verified without running on Reddit.
 | `redis.global` works for apps like ours. | `claim()` in `src/index.ts` | It falls back to per-installation storage, logging a warning, and a mention inside an installed community may be answered twice. The playtest checks it. |
 | The `devvit.json` cron runs in UTC, so 16:05 is 08:05 Pacific in winter, 09:05 in summer. | `scheduler.tasks.daily-combo` | Change the cron. The playtest shows it. |
 | The app account's name is what `reddit.getAppUser()` returns, so the bot recognises its own replies. | `botUsername()` in `src/index.ts` | It falls back to the app slug, which is wrong after the username move, and the bot could answer itself. Check the logs of the first playtest. |
-| `devvit upload` accepts `onMentionInCommentCreate` before access is granted. | `devvit.json` | See step 1. |
-| The app link form expects `https://developers.reddit.com/apps/<name>`. | Step 1 | Use the address the upload prints. |
 
 ## Answers already given
 
@@ -374,5 +391,10 @@ For reference, in case Reddit follows up.
   with our Discord and Telegram bots, for a small volunteer team. We asked to keep Data API access
   until the port is live and installed.
 
-**Developer Platform App Link form**: the app's page, and *Yes* to being part of the App Migration
-Program.
+**Beta Feature Request form** (submitted 11 December 2026): the app's link
+<https://developers.reddit.com/apps/commander-spellbook>, *Yes* to the App Migration Program, Data
+API bot `SpellbookBot`, *Yes* to replying when summoned, with the description in
+[step 4](#4-ask-for-the-mention-trigger), and *No* to external endpoints.
+
+**r/Devvit modmail** (sent 11 December 2026): the message in [step 3](#3-ask-for-the-fetch-domain),
+also asking whether the Python bot keeps working until the username moves.

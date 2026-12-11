@@ -201,9 +201,8 @@ def variant_saved_counts(sender, instance: Variant, created: bool, raw=False, **
     if status is None:
         return
     public_statuses = Variant.public_statuses()
-    if created or (instance._status in public_statuses) != (status in public_statuses):
+    if created or (instance.loaded_value('status') in public_statuses) != (status in public_statuses):
         recompute_counts(variant_ids=[instance.pk])
-    instance._status = status
 
 
 # Deleting a combo both sends its sole variants to RESTORE and cascades the VariantOfCombo rows

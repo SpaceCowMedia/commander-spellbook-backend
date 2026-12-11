@@ -36,25 +36,11 @@ class Template(NamedModel):
     )
     variant_count = models.PositiveIntegerField(default=0, editable=False)
 
-    _scryfall_query: str | None = None
-
     @property
     def requeried(self) -> bool:
         '''Whether this instance carries a query the database does not hold yet, so that what the
         template stands for has to be worked out again.'''
-        return self._scryfall_query != self.scryfall_query
-
-    @classmethod
-    def from_db(cls, db, field_names, values, *, fetch_mode=None):
-        instance = super().from_db(db, field_names, values, fetch_mode=fetch_mode)
-        instance._scryfall_query = instance.__dict__.get('scryfall_query')
-        return instance
-
-    def save(self, *args, **kwargs):
-        result = super().save(*args, **kwargs)
-        # the receivers of post_save ran against the old query, that is now the stored one
-        self._scryfall_query = self.scryfall_query
-        return result
+        return self.changed_since_loaded('scryfall_query')
 
     class Meta:
         verbose_name = 'card template'

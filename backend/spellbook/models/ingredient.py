@@ -6,6 +6,7 @@ from django.forms import MultipleChoiceField, ValidationError as FormValidationE
 from .validators import TEXT_VALIDATORS
 from .constants import MAX_LOCATION_STATE_LENGTH, MAX_INGREDIENT_QUANTITY
 from .utils import case_insensitive_trigram_indexes
+from .mixins import BatchedUpdateModelMixin
 
 
 class CheckboxSelectMultipleAsCharField(CheckboxSelectMultiple):
@@ -51,7 +52,7 @@ class ZoneLocationsField(models.CharField):
         return super().formfield(**kwargs)
 
 
-class Ingredient(models.Model):
+class Ingredient(BatchedUpdateModelMixin):
     CARD_STATE_FIELDS = {
         ZoneLocation.BATTLEFIELD: 'battlefield_card_state',
         ZoneLocation.EXILE: 'exile_card_state',

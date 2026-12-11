@@ -147,16 +147,14 @@ class TasksTest(SpellbookTestCaseWithSeeding):
         self.assertEqual(exported[changed.pk]['popularity'], 1234)
         self.assertEqual(len(exported), Variant.objects.filter(status__in=Variant.public_statuses()).count())
 
-    def test_bulk_serialize_changed_only_needs_the_stored_representation(self):
+    def test_bulk_serialize_writes_only_the_representations_that_changed(self):
         super().generate_and_publish_variants()
-        with self.assertRaises(ValueError):
-            Variant.objects.bulk_serialize(list(Variant.objects.all()), serializer=VariantSerializer, changed_only=True)
-        with self.assertRaises(ValueError):
-            Variant.objects.bulk_serialize(list(Variant.objects.defer(None)), serializer=VariantSerializer, fields=['status'], changed_only=True)
         # the representation stored by generate_and_publish_variants predates the status it sets
-        self.assertEqual(Variant.objects.bulk_serialize(list(Variant.objects.defer(None)), serializer=VariantSerializer, changed_only=True), Variant.objects.count())
-        self.assertEqual(Variant.objects.bulk_serialize(list(Variant.objects.defer(None)), serializer=VariantSerializer, changed_only=True), 0)
-        self.assertEqual(Variant.objects.bulk_serialize(list(Variant.objects.defer(None)), serializer=VariantSerializer, fields=('serialized',), changed_only=True), 0)
+        self.assertEqual(Variant.objects.bulk_serialize(list(Variant.objects.defer(None)), serializer=VariantSerializer), Variant.objects.count())
+        self.assertEqual(Variant.objects.bulk_serialize(list(Variant.objects.defer(None)), serializer=VariantSerializer), 0)
+        self.assertEqual(Variant.objects.bulk_serialize(list(Variant.objects.defer(None)), serializer=VariantSerializer, fields=['status']), 0)
+        # without the stored representation loaded, there is nothing to compare it with
+        self.assertEqual(Variant.objects.bulk_serialize(list(Variant.objects.all()), serializer=VariantSerializer), Variant.objects.count())
 
     def test_export_variants_chunks_assembly(self):
         super().generate_and_publish_variants()

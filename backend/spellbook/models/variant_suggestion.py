@@ -96,7 +96,7 @@ class VariantSuggestion(Recipe, Suggestion):
             raise ValidationError('This combo suggestion is redundant. Another suggestion with the same cards and templates already exists.')
 
 
-class CardUsedInVariantSuggestion(PreSaveModelMixin, OrderedIngredient):
+class CardUsedInVariantSuggestion(PreSaveModelMixin, OrderedIngredient):  # type: ignore[misc]
     card = models.CharField(max_length=MAX_CARD_NAME_LENGTH, blank=False, verbose_name='card name', validators=[NOT_URL_VALIDATOR])
     card_unaccented = models.CharField(max_length=MAX_CARD_NAME_LENGTH, blank=True, editable=False)
     card_unaccented_simplified = models.GeneratedField(

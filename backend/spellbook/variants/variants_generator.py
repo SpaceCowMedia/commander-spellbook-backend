@@ -404,7 +404,6 @@ def _update_variant(
         variant: Variant,
         restore: bool,
         job: str | None) -> VariantBulkSaveItem:
-    old_values = {field_name: getattr(variant, field_name) for field_name in _VARIANT_UPDATE_FIELDS}
     save_item = _restore_variant(
         data=data,
         variant=variant,
@@ -418,15 +417,12 @@ def _update_variant(
     variant.pre_save()
     # A restore is always written, to move its updated instant, which the save phase stamps
     save_item.restored = restore
-    save_item.variant_changed = restore or any(
-        getattr(variant, field_name) != old_value
-        for field_name, old_value in old_values.items()
-    )
+    save_item.variant_changed = restore or any(variant.changed_since_loaded(field_name) for field_name in _VARIANT_UPDATE_FIELDS)
     # Generation only ever moves a status to NEW, from RESTORE or from an orphan, so the transition
     # itself is between two non public statuses and moves nothing. What it does do is write a status
     # read before the run started, reverting an editor who published in the meantime: the counts of
     # the combos behind it have to be reconciled with what actually ends up stored.
-    save_item.status_changed = variant.status != old_values['status']
+    save_item.status_changed = variant.changed_since_loaded('status')
     return save_item
 
 

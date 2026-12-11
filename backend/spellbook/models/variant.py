@@ -12,7 +12,7 @@ from django.core.exceptions import ValidationError
 from .playable import Playable
 from .explanation import Explanation
 from .recipe import Recipe
-from .mixins import ScryfallLinkMixin, PreSaveSerializedModelMixin, PreSaveSerializedManager
+from .mixins import BatchedUpdateModelMixin, ScryfallLinkMixin, PreSaveSerializedModelMixin, PreSaveSerializedManager
 from .card import Card, WithUsedFace
 from .template import Template
 from .feature import Feature
@@ -185,10 +185,6 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
         output_field=models.PositiveSmallIntegerField(null=True, help_text='Bracket number based on the tag'),
     )
 
-    # The status still stored in the database, so that a save can tell whether the variant crossed
-    # the public boundary without querying for the stored one
-    _status: str | None = None
-
     @classmethod
     @cache
     def computed_fields(cls):
@@ -264,13 +260,6 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
 
     def features_produced(self) -> dict[str, int]:
         return {f.feature.name: f.quantity for f in self.featureproducedbyvariant_set.all()}
-
-    @classmethod
-    def from_db(cls, db, field_names, values, *, fetch_mode=None):
-        instance = super().from_db(db, field_names, values, fetch_mode=fetch_mode)
-        # read from the loaded values, so that a deferred status stays deferred
-        instance._status = instance.__dict__.get('status')
-        return instance
 
     def pre_save(self):
         self.mana_value_needed = mana_value(self.mana_needed)
@@ -430,7 +419,7 @@ class TemplateInVariant(OrderedIngredient):
         ] if connection.vendor == 'postgresql' else []
 
 
-class FeatureProducedByVariant(models.Model):
+class FeatureProducedByVariant(BatchedUpdateModelMixin):
     id: int
     feature = models.ForeignKey(to=Feature, on_delete=models.CASCADE)
     feature_id: int

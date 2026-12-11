@@ -2,7 +2,9 @@ import os
 from datetime import timedelta
 from itertools import chain
 from unittest import mock, skipUnless
-from django.db.models import Count
+from django.db import connection
+from django.db.models import Count, F
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from spellbook.models.combo import CardInCombo, FeatureNeededInCombo, FeatureProducedInCombo
 from spellbook.models.feature_attribute import FeatureAttribute
@@ -577,8 +579,8 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         self.assertFalse(save_item.restored)
         self.assertEqual(variant.status, Variant.Status.OK)
         self.assertIsNone(variant.generated_by)
+        Variant.objects.filter(pk=id).update(description_line_count=F('description_line_count') + 5)
         variant = data.fetch_variants([id])[id]
-        variant.description_line_count += 5
         save_item = _update_variant(data=data, id=id, variant_def=variant_def, variant=variant, restore=False, job='a-job')
         self.assertTrue(save_item.variant_changed)
         self.assertEqual(variant.description_line_count, variant.description.count('\n') + 1 if variant.description else 0)
@@ -1097,6 +1099,23 @@ class DeltaWritesTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(
             v.prerequisites_line_count,
             (v.easy_prerequisites.count('\n') + 1 if v.easy_prerequisites else 0) + (v.notable_prerequisites.count('\n') + 1 if v.notable_prerequisites else 0),
+        )
+
+    def test_only_the_changed_fields_are_written(self):
+        generate_variants()
+        card = Card.objects.filter(cardinvariant__isnull=False).first()
+        assert card is not None
+        Card.objects.filter(pk=card.pk).update(price_tcgplayer=F('price_tcgplayer') + 1)
+        with CaptureQueriesContext(connection) as queries:
+            generate_variants()
+        variant_updates = [query['sql'] for query in queries if query['sql'].startswith('UPDATE "spellbook_variant" SET')]
+        self.assertTrue(variant_updates)
+        for sql in variant_updates:
+            self.assertTrue(sql.startswith('UPDATE "spellbook_variant" SET "price_tcgplayer" = '))
+            self.assertNotRegex(sql, r'END\)*, "')
+        self.assertEqual(
+            sum(sql.count(' WHEN ') for sql in variant_updates),
+            Variant.objects.filter(cardinvariant__card=card).distinct().count(),
         )
 
     def test_restored_variants_are_detected_as_changed(self):

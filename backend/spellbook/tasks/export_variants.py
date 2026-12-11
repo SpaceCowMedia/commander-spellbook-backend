@@ -68,7 +68,7 @@ def serialize_variants_chunk(ids: list[str], export: bool, progress: CountFuncti
         batch = ids[i:i + DEFAULT_BATCH_SIZE]
         # defer(None) loads the stored representation, so that only the variants whose representation changed are written
         variants = fetch_in_id_order(VariantSerializer.prefetch_related(Variant.objects.defer(None)), batch)
-        Variant.objects.bulk_serialize(objs=variants, serializer=VariantSerializer, changed_only=True)
+        Variant.objects.bulk_serialize(objs=variants, serializer=VariantSerializer)
         if export:
             yield json_array_items([prepare_variant(v) for v in variants])
         del variants

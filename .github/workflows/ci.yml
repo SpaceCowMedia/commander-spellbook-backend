@@ -820,6 +820,118 @@ jobs:
       - name: Build server bundle 🏗️
         run: npm run build
 
+  bot-reddit-devvit-playtest:
+    runs-on: ubuntu-latest
+    needs: bot-reddit-devvit
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    concurrency:
+      group: reddit-devvit
+      cancel-in-progress: false
+    environment: reddit-devvit
+    defaults:
+      run:
+        shell: bash
+        working-directory: bot/reddit-devvit
+    env:
+      DEVVIT_AUTH_TOKEN: ${{ secrets.DEVVIT_AUTH_TOKEN }}
+      DEVVIT_DISABLE_METRICS: 1
+    steps:
+
+      - name: Checkout 🛎️
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: changes
+        name: Look for changes to the bot 🔎
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet "$BEFORE" HEAD -- .; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - id: version
+        name: Compute playtest version 🔢
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          # after the last release before this commit, and before the release that will ship it
+          release=$(git describe --tags --abbrev=0 --match 'v*.*.*' --exclude '*-*' HEAD~1)
+          echo "version=${release#v}.$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 🟩
+        if: steps.changes.outputs.changed == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - name: Install dependencies 🧶
+        if: steps.changes.outputs.changed == 'true'
+        run: npm ci
+
+      - name: Upload to Reddit 📤
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: npx devvit upload --version "$VERSION"
+
+      - name: Install in the playtest subreddit 🧪
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: npx devvit install "$(jq -r .dev.subreddit devvit.json)" "$(jq -r .name devvit.json)@$VERSION"
+
+  bot-reddit-devvit-publish:
+    runs-on: ubuntu-latest
+    needs: [build, release]
+    if: needs.build.outputs.is-prerelease != 'true'
+    concurrency:
+      group: reddit-devvit
+      cancel-in-progress: false
+    environment: reddit-devvit
+    defaults:
+      run:
+        shell: bash
+        working-directory: bot/reddit-devvit
+    env:
+      DEVVIT_AUTH_TOKEN: ${{ secrets.DEVVIT_AUTH_TOKEN }}
+      DEVVIT_DISABLE_METRICS: 1
+      DEVVIT_ALLOW_SOURCE_UPLOAD: 1
+    steps:
+
+      - name: Checkout 🛎️
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: changes
+        name: Look for changes since the previous release 🔎
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v*.*.*' --exclude '*-*' HEAD~1)
+          if git diff --quiet "$previous" HEAD -- .; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js 🟩
+        if: steps.changes.outputs.changed == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - name: Install dependencies 🧶
+        if: steps.changes.outputs.changed == 'true'
+        run: npm ci
+
+      - name: Publish to Reddit for review 📤
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: npx devvit publish --public --version "$VERSION"
+
   bot-telegram:
     runs-on: ubuntu-latest
     needs: client-python

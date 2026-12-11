@@ -44,6 +44,9 @@ As of 11 December 2026:
   [Privacy Policy](https://commanderspellbook.com/privacy-policy/#bots) written in the website
   repository; to deploy, then save in the app details form.
 - [ ] Never run on Reddit yet: the playtest waits for the fetch domain.
+- [x] [Continuous delivery](#continuous-delivery) jobs in CI and the `reddit-devvit` GitHub
+  environment.
+- [ ] The `DEVVIT_AUTH_TOKEN` secret of that environment.
 
 The answers given in the registration form are at the [end of this page](#answers-already-given).
 
@@ -239,12 +242,11 @@ Check, in the test subreddit:
 
 ### 7. Publish
 
-```sh
-npx devvit publish
-```
+CI publishes: the first release after this pull request is merged publishes the app, see
+[continuous delivery](#continuous-delivery). So merge it only once the playtest passes.
 
-This sends the code and README for review, which takes about a week. Every later change must be
-published and reviewed again (small changes get a lighter review). The README already follows
+Publishing sends the code and README for review, which takes about a week. Every later change must
+be published and reviewed again (small changes get a lighter review). The README already follows
 Reddit's rules: overview for non-developers, setup instructions, *Fetch Domains* section.
 
 ### 8. Install and switch over
@@ -299,6 +301,41 @@ Outside the repository:
 - [ ] GitHub secret `AWS_REDDIT_ECR_REPO_NAME`.
 - [ ] The Data API "script" app on the bot account's <https://www.reddit.com/prefs/apps>, if it is
   still there after the username move.
+
+## Continuous delivery
+
+Two jobs of the CI/CD workflow deliver the app, after its checks pass. Both run in the
+`reddit-devvit` GitHub environment, which only master and release tags (`v*.*.*`) can use, and
+which holds the `DEVVIT_AUTH_TOKEN` secret.
+
+- **`bot-reddit-devvit-playtest`**, on every push to master that changes `bot/reddit-devvit/`:
+  `devvit upload` makes a private version and `devvit install` puts it in the playtest subreddit
+  `devvit.json` names, without review. Its version is the last release before the commit with a
+  fourth number from the run, like `7.6.3.451301`: Devvit orders it after `7.6.3` and before
+  `7.6.4`, the release that will ship it.
+- **`bot-reddit-devvit-publish`**, after the `release` job of a release that is not a prerelease,
+  when `bot/reddit-devvit/` changed since the previous release: `devvit publish --public` with the
+  release version, like `7.6.4`, which sends it to Reddit's review and lists it publicly in the App
+  Directory once approved. Releases that do not change the bot publish nothing, so that each
+  review is worth it.
+
+### The CI token
+
+Devvit has no CI credential: the CLI reads the JSON it saves after `devvit login` from
+`DEVVIT_AUTH_TOKEN`, a refresh token of the account that owns the app. Each login has its own
+refresh token, and `devvit logout` revokes the current one, so CI gets a login of its own, made in
+a separate home folder, that no machine ever logs out of. In Git Bash, from `bot/reddit-devvit/`:
+
+```sh
+CI_HOME=~/devvit-ci
+mkdir "$CI_HOME"
+HOME="$CI_HOME" USERPROFILE="$CI_HOME" npx devvit login   # in the browser, the app owner's account
+gh secret set DEVVIT_AUTH_TOKEN --env reddit-devvit --repo SpaceCowMedia/commander-spellbook-backend < "$CI_HOME/.devvit/token"
+rm -rf "$CI_HOME"
+```
+
+`CI_HOME` holds the path once: in `HOME=~/a USERPROFILE=~/a`, the second `~` already reads the
+new `HOME`. If the jobs fail to log in, the token expired or was revoked: run these again.
 
 ## What we learned about Devvit
 

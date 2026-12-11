@@ -1,3 +1,4 @@
+import json
 from typing import Iterable, List, Sequence, TypeVar
 from django.db.models import Model, Manager, QuerySet, CharField, JSONField
 from django.utils.html import format_html
@@ -96,15 +97,29 @@ class PreSaveSerializedManager(PreSaveManager[_T]):
     def get_queryset(self) -> QuerySet:
         return super().get_queryset().defer('serialized')
 
-    def bulk_serialize(self, objs: Sequence['PreSaveSerializedModelMixin'], serializer: type[ModelSerializer], *args, **kwargs) -> int:
-        fields: list = kwargs.pop('fields', [])
+    def bulk_serialize(self, objs: Sequence['PreSaveSerializedModelMixin'], serializer: type[ModelSerializer], *args, changed_only=False, **kwargs) -> int:
+        '''Refreshes the stored representation of the objects, returning how many rows were written.
+
+        With changed_only, only the objects whose representation differs from the one they were loaded
+        with are written, which requires serialized to be loaded and to be the only field written.'''
+        fields = list(kwargs.pop('fields', []))
         if 'serialized' not in fields:
             fields.append('serialized')
+        if changed_only:
+            if fields != ['serialized']:
+                raise ValueError('changed_only only compares the serialized field')
+            if any('serialized' in obj.get_deferred_fields() for obj in objs):
+                raise ValueError('changed_only needs the stored serialized field loaded')
         for obj in objs:
             obj.pre_save()
+        changed = []
         for obj, data in zip(objs, serializer(objs, many=True).data):
-            obj.serialized = dict(data)
-        return super(Manager, self).bulk_update(objs, *args, fields=fields, **kwargs)  # type: ignore[misc]
+            serialized = dict(data)
+            # the round trip turns the serializer output into the plain JSON types the stored value loads as
+            if not changed_only or obj.serialized != json.loads(json.dumps(serialized)):
+                changed.append(obj)
+            obj.serialized = serialized
+        return super(Manager, self).bulk_update(changed, *args, fields=fields, **kwargs)  # type: ignore[misc]
 
 
 class SerializedObjectsManager(Manager):

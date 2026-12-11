@@ -5,9 +5,11 @@ from unittest.mock import patch
 from django.utils import timezone
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.db.models import QuerySet
 from django.tasks import TaskResult, TaskResultStatus
 from multiprocessing_utils import split_into_chunks
 from spellbook.models import Combo, SaltVote, Variant, VariantAlias, recompute_all_counts
+from spellbook.serializers import VariantSerializer
 from constants import VARIANTS_FILE_NAME
 from spellbook.tasks import combo_of_the_day_task, generate_variants_task, export_variants_task, update_variants_task, notify_task, EventNotification
 from spellbook.tasks.export_variants import build_document, export_variants_chunk, export_variant_aliases_chunk
@@ -121,6 +123,40 @@ class TasksTest(SpellbookTestCaseWithSeeding):
         self.assertEqual([variant['id'] for variant in data['variants']], expected_ids)
         with gzip.open(str(file_path) + '.gz', mode='rt', encoding='utf8') as fz:
             self.assertEqual(json.load(fz), data)
+
+    def test_export_variants_writes_only_changed_representations(self):
+        super().generate_and_publish_variants()
+        Variant.objects.filter(pk=Variant.objects.order_by('pk').values('pk')[:1]).update(status=Variant.Status.DRAFT)
+        recompute_all_counts()
+        result: TaskResult = export_variants_task.enqueue(file=True, s3=False)
+        self.assertEqual(result.status, TaskResultStatus.SUCCESSFUL)
+
+        def written_variant_ids() -> set[str]:
+            with patch.object(QuerySet, 'bulk_update', autospec=True, side_effect=QuerySet.bulk_update) as bulk_update:
+                result: TaskResult = export_variants_task.enqueue(file=True, s3=False)
+                self.assertEqual(result.status, TaskResultStatus.SUCCESSFUL)
+            return {obj.pk for call in bulk_update.call_args_list if call.args[0].model is Variant for obj in call.args[1]}
+        self.assertSetEqual(written_variant_ids(), set())
+        changed = Variant.objects.filter(status__in=Variant.public_statuses()).order_by('pk').first()
+        assert changed is not None
+        Variant.objects.filter(pk=changed.pk).update(popularity=1234)
+        self.assertSetEqual(written_variant_ids(), {changed.pk})
+        self.assertEqual(Variant.objects.defer(None).get(pk=changed.pk).serialized['popularity'], 1234)
+        with open(settings.STATIC_BULK_FOLDER / VARIANTS_FILE_NAME) as f:
+            exported = {variant['id']: variant for variant in json.load(f)['variants']}
+        self.assertEqual(exported[changed.pk]['popularity'], 1234)
+        self.assertEqual(len(exported), Variant.objects.filter(status__in=Variant.public_statuses()).count())
+
+    def test_bulk_serialize_changed_only_needs_the_stored_representation(self):
+        super().generate_and_publish_variants()
+        with self.assertRaises(ValueError):
+            Variant.objects.bulk_serialize(list(Variant.objects.all()), serializer=VariantSerializer, changed_only=True)
+        with self.assertRaises(ValueError):
+            Variant.objects.bulk_serialize(list(Variant.objects.defer(None)), serializer=VariantSerializer, fields=['status'], changed_only=True)
+        # the representation stored by generate_and_publish_variants predates the status it sets
+        self.assertEqual(Variant.objects.bulk_serialize(list(Variant.objects.defer(None)), serializer=VariantSerializer, changed_only=True), Variant.objects.count())
+        self.assertEqual(Variant.objects.bulk_serialize(list(Variant.objects.defer(None)), serializer=VariantSerializer, changed_only=True), 0)
+        self.assertEqual(Variant.objects.bulk_serialize(list(Variant.objects.defer(None)), serializer=VariantSerializer, fields=('serialized',), changed_only=True), 0)
 
     def test_export_variants_chunks_assembly(self):
         super().generate_and_publish_variants()

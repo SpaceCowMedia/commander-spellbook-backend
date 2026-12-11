@@ -7,14 +7,14 @@ from typing import Iterable, Sequence
 from common.serializers import CardInDeck as RawCardInDeck
 from common.abstractions import Deck as RawDeck
 from django.db.models import Case, F, Q, QuerySet, Sum, When
-from django.db.models.functions import Coalesce, Greatest, Lower
+from django.db.models.functions import Greatest, Lower
 from django.template import loader
 from djangorestframework_camel_case.render import CamelCaseBrowsableAPIRenderer
 from rest_framework import parsers
 from rest_framework.views import APIView
 from rest_framework.request import Request
 from common.serializers import DeckSerializer as RawDeckSerializer
-from spellbook.models import Card, CardInVariant, Template, TemplateInVariant, Variant, merge_color_identities, strip_accents
+from spellbook.models import Card, CardInVariant, TemplateInVariant, TemplateMatch, Variant, merge_color_identities, strip_accents
 from spellbook.variants.multiset import Multiset, FrozenMultiset
 from website.views import PlainTextDeckListParser
 
@@ -72,20 +72,13 @@ class Deck:
 
         Both kinds of template are counted the same way, out of the cards each was resolved to: one
         defined by a query is no longer assumed to be present, it is present as many times as the deck
-        holds a card that query found.'''
+        holds a card that query found. Only the matches of the deck's own cards are read.'''
         quantity_by_card_id = [(card.pk, quantity) for card, quantity in self.cards.items()]
-        template_id_list = Template.objects \
-            .values('pk') \
-            .annotate(
-                quantity_in_deck=Coalesce(
-                    Sum(quantity_in_deck('templatematch__card_id', quantity_by_card_id)),
-                    0,
-                ),
-            ) \
-            .filter(
-                quantity_in_deck__gte=1,
-            ) \
-            .values_list('pk', 'quantity_in_deck')
+        template_id_list = TemplateMatch.objects \
+            .filter(card_id__in=[card_id for card_id, _ in quantity_by_card_id]) \
+            .values_list('template_id') \
+            .order_by() \
+            .annotate(quantity_in_deck=Sum(quantity_in_deck('card_id', quantity_by_card_id)))
         return FrozenMultiset[int]({template_id: quantity for template_id, quantity in template_id_list})
 
 

@@ -1,5 +1,5 @@
 from collections import OrderedDict
-from django.urls import NoReverseMatch
+from django.urls import NoReverseMatch, URLPattern
 from rest_framework import routers, views, reverse, response
 from drf_spectacular.utils import extend_schema
 
@@ -8,7 +8,7 @@ class HybridRouter(routers.DefaultRouter):
     # From http://stackoverflow.com/a/23321478/1459749.
     def __init__(self, *args, root_view_description: str | None = None, **kwargs):
         super(HybridRouter, self).__init__(*args, **kwargs)
-        self._api_view_urls = {}
+        self._api_view_urls: dict[str, URLPattern] = {}
         self.root_view_description = root_view_description
         self.trailing_slash = '/?'  # Make trailing slash optional
 

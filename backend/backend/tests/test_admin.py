@@ -1,11 +1,11 @@
 from datetime import timedelta
 from django.contrib.admin.models import ADDITION, LogEntry
 from django.contrib.auth.models import User
-from django.tasks import TaskResultStatus
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from django_tasks.backends.database.models import DBTaskResult
+from django_tasks.base import TaskResultStatus
 
 
 def rendered_for_localization(value) -> str:
@@ -108,7 +108,7 @@ class TaskResultChangeViewTests(TestCase):
 
     def test_the_changelist_marks_the_progress_of_failed_tasks(self):
         task_result(status=TaskResultStatus.FAILED, metadata={'progress': '81/100'})
-        task_result(status=TaskResultStatus.SUCCESSFUL, metadata={'progress': '100/100'})
+        task_result(status=TaskResultStatus.SUCCEEDED, metadata={'progress': '100/100'})
         response = self.client.get(reverse('admin:django_tasks_database_dbtaskresult_changelist'))
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()

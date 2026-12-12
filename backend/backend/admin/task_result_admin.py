@@ -1,9 +1,9 @@
 from django.contrib import admin
 from django.http import HttpRequest
-from django.tasks import TaskResultStatus
 from django.utils.html import format_html
 from django_tasks.backends.database.admin import DBTaskResultAdmin
 from django_tasks.backends.database.models import DBTaskResult
+from django_tasks.base import TaskResultStatus
 from spellbook.admin.utils import LocalDatetimeAdminMixin
 
 admin.site.unregister(DBTaskResult)

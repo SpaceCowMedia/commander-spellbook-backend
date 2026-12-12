@@ -3,7 +3,7 @@
 
 {% block extrahead %}
     {{ block.super }}
-    {% include 'admin/spellbook/includes/jqueryui_imports.html' %}
+    {% include 'admin/django_tasks_database/dbtaskresult/progress_imports.html' %}
     <script>
         django.jQuery(function($) {
             $('#result_list td.field-progress').each(function() {
@@ -13,7 +13,7 @@
                     const completed = parseInt(values[0]);
                     const total = parseInt(values[1]);
                     const progressBar = $('<div style="height: 1em; min-width: 15em;"></div>').progressbar({ value: completed, max: total, });
-                    $(this).html(progressBar);
+                    $(this).children().html(progressBar);
                 }
             });
         });

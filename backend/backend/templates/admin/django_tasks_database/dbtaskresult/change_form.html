@@ -3,13 +3,7 @@
 
 {% block extrahead %}
     {{ block.super }}
-    {% include 'admin/spellbook/includes/jqueryui_imports.html' %}
-    <style>
-        #progress-bar.failed .ui-progressbar-value {
-            background: var(--error-fg);
-            border-color: var(--error-fg);
-        }
-    </style>
+    {% include 'admin/django_tasks_database/dbtaskresult/progress_imports.html' %}
 {% endblock %}
 
 {% block after-content %}

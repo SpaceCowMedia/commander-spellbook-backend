@@ -106,6 +106,15 @@ class TaskResultChangeViewTests(TestCase):
         content = self.change_view(task_result(status=TaskResultStatus.FAILED, exception_class_path='builtins.MemoryError'))
         self.assertIn('color: var(--error-fg);">builtins.MemoryError</pre>', content)
 
+    def test_the_changelist_marks_the_progress_of_failed_tasks(self):
+        task_result(status=TaskResultStatus.FAILED, metadata={'progress': '81/100'})
+        task_result(status=TaskResultStatus.SUCCESSFUL, metadata={'progress': '100/100'})
+        response = self.client.get(reverse('admin:django_tasks_database_dbtaskresult_changelist'))
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('<div class="failed">81/100</div>', content)
+        self.assertIn('<div class="">100/100</div>', content)
+
     def test_a_task_not_failed_shows_its_last_log_message(self):
         content = self.change_view(task_result(status=TaskResultStatus.RUNNING, metadata={'progress': '81/100', 'log': 'Processing 194257 variants...'}))
         self.assertIn('id="progress-bar"></div>', content)

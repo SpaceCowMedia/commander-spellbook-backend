@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.http import HttpRequest
 from django.tasks import TaskResultStatus
+from django.utils.html import format_html
 from django_tasks.backends.database.admin import DBTaskResultAdmin
 from django_tasks.backends.database.models import DBTaskResult
 from spellbook.admin.utils import LocalDatetimeAdminMixin
@@ -42,7 +43,7 @@ class TaskResultAdmin(LocalDatetimeAdminMixin, DBTaskResultAdmin):
     def progress(self, obj: DBTaskResult) -> str:
         if not obj.metadata.get('progress'):
             return self.get_empty_value_display()
-        return obj.metadata['progress']
+        return format_html('<div class="{}">{}</div>', 'failed' if obj.status == TaskResultStatus.FAILED else '', obj.metadata['progress'])
 
     def render_change_form(self, request, context, add=False, change=False, form_url='', obj=None):
         if obj is not None and obj.status == TaskResultStatus.FAILED:

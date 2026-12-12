@@ -4,6 +4,12 @@
 {% block extrahead %}
     {{ block.super }}
     {% include 'admin/spellbook/includes/jqueryui_imports.html' %}
+    <style>
+        #progress-bar.failed .ui-progressbar-value {
+            background: var(--error-fg);
+            border-color: var(--error-fg);
+        }
+    </style>
 {% endblock %}
 
 {% block after-content %}
@@ -27,13 +33,19 @@
                     });
                 </script>
                 <td class="progress">
-                    <div id="progress-bar"></div>
+                    <div id="progress-bar"{% if error %} class="failed"{% endif %}></div>
                 </td>
             </tr>
         {% endif %}
         {% endwith %}
         {% with log=original.metadata.log %}
-        {% if log %}
+        {% if error %}
+            <tr class="form-row">
+                <td class="log">
+                    <pre style="white-space: pre-wrap; color: var(--error-fg);">{{ error }}</pre>
+                </td>
+            </tr>
+        {% elif log %}
             <tr class="form-row">
                 <td class="log">
                     <pre style="white-space: pre-wrap;">{{ log }}</pre>

@@ -1,6 +1,7 @@
 from datetime import timedelta
 from django.contrib.admin.models import ADDITION, LogEntry
 from django.contrib.auth.models import User
+from django.tasks import TaskResultStatus
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -73,3 +74,39 @@ class LocalDatetimeAdminTests(TestCase):
                     [result.pk for result in response.context['cl'].result_list],
                     list(DBTaskResult.objects.order_by(expected).values_list('pk', flat=True)),
                 )
+
+
+class TaskResultChangeViewTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(username='admin', password='admin', email='admin@example.com')
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+
+    def change_view(self, result: DBTaskResult) -> str:
+        response = self.client.get(reverse('admin:django_tasks_database_dbtaskresult_change', args=[result.pk]))
+        self.assertEqual(response.status_code, 200)
+        return response.content.decode()
+
+    def test_a_failed_task_shows_its_error_in_place_of_its_last_log_message(self):
+        result = task_result(
+            status=TaskResultStatus.FAILED,
+            metadata={'progress': '81/100', 'log': 'Processing 194257 variants...'},
+            exception_class_path='backend.management.commands.task_worker.TaskInterrupted',
+            traceback='Traceback (most recent call last):\n  File "x.py", line 1, in <module>\nbackend.management.commands.task_worker.TaskInterrupted: Only 0.77 GiB of memory was left\n',
+        )
+        content = self.change_view(result)
+        self.assertIn('id="progress-bar" class="failed"', content)
+        self.assertIn('color: var(--error-fg);">backend.management.commands.task_worker.TaskInterrupted: Only 0.77 GiB of memory was left</pre>', content)
+        self.assertNotIn('<pre style="white-space: pre-wrap;">Processing 194257 variants...</pre>', content)
+
+    def test_a_task_failed_without_a_traceback_shows_its_exception(self):
+        content = self.change_view(task_result(status=TaskResultStatus.FAILED, exception_class_path='builtins.MemoryError'))
+        self.assertIn('color: var(--error-fg);">builtins.MemoryError</pre>', content)
+
+    def test_a_task_not_failed_shows_its_last_log_message(self):
+        content = self.change_view(task_result(status=TaskResultStatus.RUNNING, metadata={'progress': '81/100', 'log': 'Processing 194257 variants...'}))
+        self.assertIn('id="progress-bar"></div>', content)
+        self.assertIn('<pre style="white-space: pre-wrap;">Processing 194257 variants...</pre>', content)

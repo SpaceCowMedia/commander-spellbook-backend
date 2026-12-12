@@ -44,10 +44,9 @@ _VARIANT_UPDATE_FIELDS = [
 
 _INGREDIENT_UPDATE_FIELDS = ('zone_locations', *Ingredient.CARD_STATE_FIELDS.values(), 'must_be_commander', 'order', 'quantity')
 
-# Parallelism is only worth its overhead above these workload sizes;
+# Parallelism is only worth its overhead above this workload size;
 # it also requires the fork start method, so it is disabled on other platforms.
 MIN_COMBOS_FOR_PARALLELISM = 64
-MIN_VARIANTS_FOR_PARALLELISM = 2048
 
 
 # ---------------------------------------------------------------------------
@@ -445,28 +444,17 @@ def _create_variant(
     return save_item
 
 
-# State inherited by forked worker processes for the restore phase
-_RESTORE_WORKER_STATE: tuple[Data, dict[str, VariantDefinition], dict[str, Variant], set[str], str | None] | None = None
-
-
-def _restore_phase_worker(ids: list[str]) -> tuple[list[VariantBulkSaveItem], list[VariantBulkSaveItem]]:
-    assert _RESTORE_WORKER_STATE is not None
-    data, variants, variant_instances, to_restore, job = _RESTORE_WORKER_STATE
-    return _restore_variants_chunk(data, variants, variant_instances, to_restore, job, ids)
-
-
-def _restore_variants_chunk(
+def restore_variants(
     data: Data,
     variants: dict[str, VariantDefinition],
     variant_instances: dict[str, Variant],
     to_restore: set[str],
     job: str | None,
-    ids: list[str],
 ) -> tuple[list[VariantBulkSaveItem], list[VariantBulkSaveItem]]:
+    '''Runs in the main process: forked workers were no faster and held twice the memory.'''
     to_bulk_update = list[VariantBulkSaveItem]()
     to_bulk_create = list[VariantBulkSaveItem]()
-    for id in ids:
-        variant_def = variants[id]
+    for id, variant_def in variants.items():
         variant = variant_instances.get(id)
         if variant is not None:
             to_bulk_update.append(_update_variant(
@@ -485,34 +473,6 @@ def _restore_variants_chunk(
                 job=job,
             ))
     return to_bulk_update, to_bulk_create
-
-
-def restore_variants(
-    data: Data,
-    variants: dict[str, VariantDefinition],
-    variant_instances: dict[str, Variant],
-    to_restore: set[str],
-    job: str | None,
-    workers: int = 1,
-) -> tuple[list[VariantBulkSaveItem], list[VariantBulkSaveItem]]:
-    global _RESTORE_WORKER_STATE
-    ids = list(variants.keys())
-    if workers > 1 and parallelism_is_available() and len(ids) >= MIN_VARIANTS_FOR_PARALLELISM:
-        chunks = split_into_chunks(ids, workers)
-        # The forked workers never touch the inherited database connections,
-        # so they can be safely left open in the parent process
-        _RESTORE_WORKER_STATE = (data, variants, variant_instances, to_restore, job)
-        try:
-            with fork_pool(min(workers, len(chunks))) as pool:
-                to_bulk_update = list[VariantBulkSaveItem]()
-                to_bulk_create = list[VariantBulkSaveItem]()
-                for chunk_updates, chunk_creates in pool.imap(_restore_phase_worker, chunks):
-                    to_bulk_update.extend(chunk_updates)
-                    to_bulk_create.extend(chunk_creates)
-                return to_bulk_update, to_bulk_create
-        finally:
-            _RESTORE_WORKER_STATE = None
-    return _restore_variants_chunk(data, variants, variant_instances, to_restore, job, ids)
 
 
 # ---------------------------------------------------------------------------
@@ -752,7 +712,6 @@ def _generate_variants(
         variant_instances=variant_instances,
         to_restore=to_restore,
         job=job,
-        workers=workers,
     )
     progress(85, 100)
     new_id_set = set(variants.keys())

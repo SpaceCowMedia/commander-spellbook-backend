@@ -1292,9 +1292,7 @@ class ParallelGenerationTests(SpellbookTestCaseWithSeeding):
 
     @skipUnless(parallelism_is_available(), 'parallel generation requires the fork start method and a non-daemonic process')
     def test_parallel_generation_matches_serial(self):
-        with mock.patch.object(variants_generator, 'MIN_COMBOS_FOR_PARALLELISM', 1), \
-                mock.patch.object(variants_generator, 'MIN_VARIANTS_FOR_PARALLELISM', 1), \
-                self.workers(2):
+        with mock.patch.object(variants_generator, 'MIN_COMBOS_FOR_PARALLELISM', 1), self.workers(2):
             added, restored, deleted = generate_variants()
         self.assertEqual(added, self.expected_variant_count)
         self.assertEqual(Variant.objects.count(), self.expected_variant_count)

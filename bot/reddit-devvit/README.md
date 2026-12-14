@@ -36,10 +36,18 @@ by default; turn it on to get the daily post, at 16:05 UTC.
 
 The following domain is requested for this app:
 
-- `backend.commanderspellbook.com` - Commander Spellbook's own public REST API. The app calls it to
-  run the combo searches users ask for and to read the combo of the day. It is the same API the
-  Data API bot this app replaces has always used, and no Reddit data is sent to it other than
-  the search text between the curly braces.
+- `backend.commanderspellbook.com` - the public REST API of Commander Spellbook, a free,
+  open-source database of Magic: The Gathering combos. It is documented at
+  <https://backend.commanderspellbook.com/schema/swagger/> (OpenAPI schema at
+  <https://backend.commanderspellbook.com/schema/>), needs no key, and has a public client library,
+  [`@space-cow-media/spellbook-client`](https://www.npmjs.com/package/@space-cow-media/spellbook-client),
+  which this app uses. The app only makes read-only `GET` requests to three endpoints:
+  - `/variants/?q=…`, to run a combo search a user wrote between double curly braces;
+  - `/variants/{id}/`, to read the combo of the day;
+  - `/properties/combo_of_the_day/`, to find which combo that is.
+
+  The only Reddit data sent is the search text between the curly braces: no usernames, IDs, post
+  or comment text.
 
 ## Data and privacy
 

@@ -74,6 +74,32 @@ class SafeRegexTests(SimpleTestCase):
         validate_safe_regex(r'(a|b)c')
         validate_safe_regex(r'(a+)b')
         validate_safe_regex(r'a+b+c+')
+        validate_safe_regex(r'a*b+a*')
+
+    def test_adjacent_repetitions_that_overlap_are_refused(self):
+        for pattern in (
+            r'a*a*',
+            r'a?a?a?',
+            r'a{0,4}a{0,4}',
+            r'a*[a]*',
+            r'a*\x61*',
+            r'(ab)*(ab)*',
+            r'a*()a*',
+            r'a*(?:)a*',
+            r'a*(x){0}a*',
+            r'a*$a*',
+            r'a*b*a*b*a*',
+            r'i*\u0130*\u0131*',
+            r'i*\u0130*\x69*',
+            r'\n*\x0a*',
+            r'(a|)(a|)b',
+            r'(.|)(.|)z',
+            r'a?(a?)b',
+            r'(a*|)(a*|)b',
+        ):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(ValidationError):
+                    validate_safe_regex(pattern)
 
     def test_an_optional_group_may_repeat_or_choose_within_itself(self):
         validate_safe_regex(r'(a|b)?c')
@@ -103,8 +129,14 @@ class SafeRegexTests(SimpleTestCase):
         validate_safe_regex(r'(?:a)b')
 
     def test_a_pattern_that_does_not_compile_is_refused(self):
-        with self.assertRaises(ValidationError):
-            validate_safe_regex(r'(a')
+        for pattern in (r'(a', 'a{' + '9' * 50 + '}'):
+            with self.subTest(pattern=pattern[:20]):
+                with self.assertRaises(ValidationError):
+                    validate_safe_regex(pattern)
+
+    def test_non_ascii_digits_in_braces_are_literals(self):
+        validate_safe_regex('a{²}')
+        validate_safe_regex('a{①}')
 
     def test_an_overlong_pattern_is_refused(self):
         validate_safe_regex('a' * MAX_REGEX_LENGTH)

@@ -53,53 +53,107 @@ def exclude_newline(pattern: str) -> str:
     return ''.join(read)
 
 
-def read_quantifier(pattern: str, start: int) -> tuple[int, bool, bool]:
-    '''The position past a quantifier at `start`, whether one was there at all, and whether it can match
-    what it applies to more than once.
+def is_ascii_digit(text: str) -> bool:
+    return text.isascii() and text.isdigit()
+
+
+def casefold_atom(character: str) -> str:
+    '''Fold the extra Unicode characters Python's case-insensitive engine treats as ASCII letters.'''
+    if character in 'Iİı':
+        return 'i'
+    return character.casefold()
+
+
+def read_escape(pattern: str, start: int) -> tuple[int, str | None, bool]:
+    escape = pattern[start + 1]
+    control_escapes = {
+        'a': '\a',
+        'f': '\f',
+        'n': '\n',
+        'r': '\r',
+        't': '\t',
+        'v': '\v',
+    }
+    if escape in control_escapes:
+        return start + 2, casefold_atom(control_escapes[escape]), False
+    widths = {'x': 2, 'u': 4, 'U': 8}
+    if escape in widths:
+        end = start + 2 + widths[escape]
+        return end, casefold_atom(chr(int(pattern[start + 2:end], 16))), False
+    if escape == 'N':
+        end = pattern.find('}', start + 2)
+        return ((end + 1, None, False) if end >= 0 else (start + 2, None, False))
+    return start + 2, casefold_atom(escape) if escape not in 'AbBdDsSwWzZ' else None, escape in 'AbBzZ'
+
+
+def read_quantifier(pattern: str, start: int) -> tuple[int, bool, bool, bool, int | None]:
+    '''The position past a quantifier at `start`, whether one was there at all, whether its result can vary,
+    and whether it can match what it applies to more than once.
 
     A brace only opens a repetition when a digit follows it. Everything else is a literal, which is how
     a query writes a mana symbol such as {T} without escaping it.'''
     if start >= len(pattern):
-        return start, False, False
+        return start, False, False, False, None
     if pattern[start] in QUANTIFIERS:
         position = start + 1
         if position < len(pattern) and pattern[position] in LAZY_OR_POSSESSIVE:
             position += 1
-        return position, True, pattern[start] != '?'
-    if pattern[start] == '{' and start + 1 < len(pattern) and pattern[start + 1].isdigit():
+        return position, True, True, pattern[start] != '?', 1 if pattern[start] == '+' else 0
+    if pattern[start] == '{' and start + 1 < len(pattern) and is_ascii_digit(pattern[start + 1]):
         end = pattern.find('}', start)
         if end < 0:
-            return start, False, False
+            return start, False, False, False, None
         bounds = pattern[start + 1:end].split(',')
+        if len(bounds) == 1:
+            if not is_ascii_digit(bounds[0]):
+                return start, False, False, False, None
+            lower = upper = int(bounds[0])
+        elif len(bounds) == 2 and is_ascii_digit(bounds[0]) and (not bounds[1] or is_ascii_digit(bounds[1])):
+            lower = int(bounds[0])
+            upper = int(bounds[1]) if bounds[1] else None
+        else:
+            return start, False, False, False, None
         for bound in bounds:
-            if bound.isdigit() and int(bound) > MAX_REPETITION:
+            if bound and int(bound) > MAX_REPETITION:
                 raise ValidationError(f'A regular expression may not repeat anything more than {MAX_REPETITION} times.')
         position = end + 1
         if position < len(pattern) and pattern[position] in LAZY_OR_POSSESSIVE:
             position += 1
-        return position, True, not bounds[-1].isdigit() or int(bounds[-1]) > 1
-    return start, False, False
+        return position, True, upper != lower, upper is None or upper > 1, lower
+    return start, False, False, False, None
 
 
 def validate_safe_regex(pattern: str):
-    '''Refuses a regular expression that could take exponential time to match.
+    '''Refuses a regular expression that could take pathological time to match.
 
-    Catastrophic backtracking needs a repetition of a subexpression able to match the same text in more
-    than one way, which is a repeated group holding a quantifier or an alternation at any depth: (a+)+,
-    ((a+))+ and (a|a)* are the shapes of it. A group made optional with ? is matched at most once, so it
-    may hold either. A bounded repetition is capped as well, since a large one multiplies the work
-    without needing any nesting, and a back reference is refused outright, being the thing that forces a
-    backtracking engine in the first place. Only a plain or non-capturing group is allowed: a lookaround
-    is a search of its own, run at every position of the subject.'''
+    Catastrophic backtracking needs repetitions able to divide the same text in more than one way. This
+    catches both nested ambiguity, such as (a+)+ or (a|a)*, and adjacent overlapping quantifiers, such as
+    a*a*a*. A group made optional with ? is matched at most once, so it may contain nested ambiguity by
+    itself. Bounded repetitions are capped, and constructs like lookarounds and back references that
+    evade this local analysis are refused.'''
     if len(pattern) > MAX_REGEX_LENGTH:
         raise ValidationError(f'A regular expression must be at most {MAX_REGEX_LENGTH} characters long.')
     try:
         re.compile(pattern)
-    except re.error as e:
+    except (re.error, OverflowError, RecursionError, ValueError) as e:
         raise ValidationError(f'Invalid regular expression: {e}') from e
-    enclosing: list[bool] = []
+    enclosing: list[tuple[bool, list[str | None], bool, bool]] = []
     # whether the group being read holds a quantifier or an alternation, its nested groups included
     ambiguous = False
+    nullable = True
+    alternate_was_nullable = False
+    previous_atoms: list[str | None] = []
+
+    def quantify(atom: str | None, minimum: int):
+        nonlocal previous_atoms
+        if any(previous is None or atom is None or previous == atom for previous in previous_atoms):
+            raise ValidationError('A regular expression may not use adjacent, overlapping repetitions.')
+        previous_atoms = previous_atoms + [atom] if minimum == 0 else [atom]
+
+    def reset_quantified_atom():
+        nonlocal previous_atoms
+        previous_atoms = []
+
     position = 0
     while position < len(pattern):
         character = pattern[position]
@@ -108,32 +162,57 @@ def validate_safe_regex(pattern: str):
                 if pattern[position:position + 3] != '(?:':
                     raise ValidationError('Only plain and non-capturing groups are allowed in a regular expression.')
                 position += 2
-            enclosing.append(ambiguous)
+            enclosing.append((ambiguous, previous_atoms, nullable, alternate_was_nullable))
             ambiguous = False
+            nullable = True
+            alternate_was_nullable = False
+            reset_quantified_atom()
             position += 1
             continue
         if character == '|':
             ambiguous = True
+            alternate_was_nullable |= nullable
+            nullable = True
+            reset_quantified_atom()
             position += 1
             continue
         if character == ')':
             inner = ambiguous
-            position, quantified, repeats = read_quantifier(pattern, position + 1)
+            inner_can_be_empty = alternate_was_nullable or nullable
+            position, _, variable, repeats, minimum = read_quantifier(pattern, position + 1)
             if repeats and inner:
                 raise ValidationError('A regular expression may not repeat a group that repeats or chooses within itself.')
-            ambiguous = (enclosing.pop() if enclosing else False) or inner or quantified
+            outer, previous_atoms, nullable, alternate_was_nullable = (
+                enclosing.pop() if enclosing else (False, [], True, False)
+            )
+            if inner_can_be_empty and minimum != 0:
+                # a group able to match nothing is optional whatever follows it, the way (a|) is a?
+                quantify(None, 0)
+            elif variable:
+                quantify(None, minimum if minimum is not None else 0)
+            elif minimum != 0:
+                reset_quantified_atom()
+            ambiguous = outer or inner or variable
+            nullable &= minimum == 0 or inner_can_be_empty
             continue
+        atom = casefold_atom(character) if character not in r'\[.|^$*+?{()' else None
+        atom_can_be_empty = character in '^$'
         if character == '\\':
             if position + 1 < len(pattern) and pattern[position + 1].isdigit():
                 raise ValidationError('Back references are not allowed in a regular expression.')
-            position += 2
+            position, atom, atom_can_be_empty = read_escape(pattern, position)
         elif character == '[':
             position = end_of_class(pattern, position)
         else:
             position += 1
-        position, quantified, _ = read_quantifier(pattern, position)
-        if quantified:
+        position, _, variable, _, minimum = read_quantifier(pattern, position)
+        if variable:
+            quantify(atom, minimum if minimum is not None else 0)
+        elif minimum != 0 and not atom_can_be_empty:
+            reset_quantified_atom()
+        if variable:
             ambiguous = True
+        nullable &= atom_can_be_empty or minimum == 0
 
 
 def validate_query_regexes(query: str):

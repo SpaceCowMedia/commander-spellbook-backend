@@ -424,6 +424,10 @@ class SpellbookModelAdmin(LocalDatetimeAdminMixin, SortableAdminBase, ModelAdmin
             )
         ).order_by('-_match_points', *ordering)
 
+    def response_action(self, request, queryset, action_location=ActionLocation.CHANGE_LIST):
+        # update() refuses a queryset ordered by the search score, an aggregate
+        return super().response_action(request, queryset.order_by(), action_location)
+
     def save_related(self, request: HttpRequest, form, formsets, change: bool):
         super().save_related(request, form, formsets, change)
         self.after_save_related(request, form, formsets, change)

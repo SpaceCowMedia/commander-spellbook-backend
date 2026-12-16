@@ -1,5 +1,6 @@
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.urls import reverse
-from spellbook.models import Variant, VariantSuggestion
+from spellbook.models import Variant, VariantSuggestion, CardUsedInVariantSuggestion
 from ..testing import SpellbookTestCaseWithSeeding
 
 
@@ -27,3 +28,16 @@ class VariantSuggestionAdminTests(SpellbookTestCaseWithSeeding):
                 response = self.client.get(url, {'has_variant_of': value} if value else {})
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual({suggestion.id for suggestion in response.context['cl'].result_list}, expected)
+
+    def test_reject_action_while_searching(self):
+        card = CardUsedInVariantSuggestion.objects.filter(suggestion_id=self.s1_id).values_list('card', flat=True).first()
+        for query in [{}, {'q': card}, {'q': f'{card} | 1'}, {'q': card, 'o': '2'}]:
+            with self.subTest(query=query):
+                VariantSuggestion.objects.update(status=VariantSuggestion.Status.NEW)
+                response = self.client.post(
+                    reverse('admin:spellbook_variantsuggestion_changelist'),
+                    data={'action': 'set_rejected', ACTION_CHECKBOX_NAME: [self.s1_id]},
+                    query_params=query,
+                )
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(VariantSuggestion.objects.get(pk=self.s1_id).status, VariantSuggestion.Status.REJECTED)

@@ -53,50 +53,53 @@ def exclude_newline(pattern: str) -> str:
     return ''.join(read)
 
 
-def read_quantifier(pattern: str, start: int) -> tuple[int, bool]:
-    '''The position past a quantifier at `start`, and whether one was there at all.
+def read_quantifier(pattern: str, start: int) -> tuple[int, bool, bool]:
+    '''The position past a quantifier at `start`, whether one was there at all, and whether it can match
+    what it applies to more than once.
 
     A brace only opens a repetition when a digit follows it. Everything else is a literal, which is how
     a query writes a mana symbol such as {T} without escaping it.'''
     if start >= len(pattern):
-        return start, False
+        return start, False, False
     if pattern[start] in QUANTIFIERS:
         position = start + 1
         if position < len(pattern) and pattern[position] in LAZY_OR_POSSESSIVE:
             position += 1
-        return position, True
+        return position, True, pattern[start] != '?'
     if pattern[start] == '{' and start + 1 < len(pattern) and pattern[start + 1].isdigit():
         end = pattern.find('}', start)
         if end < 0:
-            return start, False
-        for bound in pattern[start + 1:end].split(','):
+            return start, False, False
+        bounds = pattern[start + 1:end].split(',')
+        for bound in bounds:
             if bound.isdigit() and int(bound) > MAX_REPETITION:
                 raise ValidationError(f'A regular expression may not repeat anything more than {MAX_REPETITION} times.')
         position = end + 1
         if position < len(pattern) and pattern[position] in LAZY_OR_POSSESSIVE:
             position += 1
-        return position, True
-    return start, False
+        return position, True, not bounds[-1].isdigit() or int(bounds[-1]) > 1
+    return start, False, False
 
 
 def validate_safe_regex(pattern: str):
     '''Refuses a regular expression that could take exponential time to match.
 
-    Catastrophic backtracking needs a quantifier over a subexpression able to match the same text in
-    more than one way, which is a quantified group holding another quantifier or an alternation: (a+)+
-    and (a|a)* are the shapes of it. A bounded repetition is capped as well, since a large one multiplies
-    the work without needing any nesting, and a back reference is refused outright, being the thing that
-    forces a backtracking engine in the first place. Only a plain or non-capturing group is allowed: a
-    lookaround is a search of its own, run at every position of the subject.'''
+    Catastrophic backtracking needs a repetition of a subexpression able to match the same text in more
+    than one way, which is a repeated group holding a quantifier or an alternation at any depth: (a+)+,
+    ((a+))+ and (a|a)* are the shapes of it. A group made optional with ? is matched at most once, so it
+    may hold either. A bounded repetition is capped as well, since a large one multiplies the work
+    without needing any nesting, and a back reference is refused outright, being the thing that forces a
+    backtracking engine in the first place. Only a plain or non-capturing group is allowed: a lookaround
+    is a search of its own, run at every position of the subject.'''
     if len(pattern) > MAX_REGEX_LENGTH:
         raise ValidationError(f'A regular expression must be at most {MAX_REGEX_LENGTH} characters long.')
     try:
         re.compile(pattern)
     except re.error as e:
         raise ValidationError(f'Invalid regular expression: {e}') from e
-    enclosing: list[list[bool]] = []
-    # whether the group being read holds a quantifier, and whether it holds an alternation
-    group = [False, False]
+    enclosing: list[bool] = []
+    # whether the group being read holds a quantifier or an alternation, its nested groups included
+    ambiguous = False
     position = 0
     while position < len(pattern):
         character = pattern[position]
@@ -105,22 +108,20 @@ def validate_safe_regex(pattern: str):
                 if pattern[position:position + 3] != '(?:':
                     raise ValidationError('Only plain and non-capturing groups are allowed in a regular expression.')
                 position += 2
-            enclosing.append(group)
-            group = [False, False]
+            enclosing.append(ambiguous)
+            ambiguous = False
             position += 1
             continue
         if character == '|':
-            group[1] = True
+            ambiguous = True
             position += 1
             continue
         if character == ')':
-            inner = group
-            group = enclosing.pop() if enclosing else [False, False]
-            position, quantified = read_quantifier(pattern, position + 1)
-            if quantified:
-                if inner[0] or inner[1]:
-                    raise ValidationError('A regular expression may not repeat a group that repeats or chooses within itself.')
-                group[0] = True
+            inner = ambiguous
+            position, quantified, repeats = read_quantifier(pattern, position + 1)
+            if repeats and inner:
+                raise ValidationError('A regular expression may not repeat a group that repeats or chooses within itself.')
+            ambiguous = (enclosing.pop() if enclosing else False) or inner or quantified
             continue
         if character == '\\':
             if position + 1 < len(pattern) and pattern[position + 1].isdigit():
@@ -130,9 +131,9 @@ def validate_safe_regex(pattern: str):
             position = end_of_class(pattern, position)
         else:
             position += 1
-        position, quantified = read_quantifier(pattern, position)
+        position, quantified, _ = read_quantifier(pattern, position)
         if quantified:
-            group[0] = True
+            ambiguous = True
 
 
 def validate_query_regexes(query: str):

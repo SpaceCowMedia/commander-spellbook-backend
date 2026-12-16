@@ -2,17 +2,43 @@ from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase
 from spellbook.parsers.safe_regex import MAX_REGEX_LENGTH, MAX_REPETITION, validate_query_regexes, validate_safe_regex
 
-# the regular expressions the templates in production are written with
+# the regular expressions the templates in production are written with, as of 2026-12-16
 PRODUCTION_PATTERNS = [
+    r'((attacking creatures|the next.*damage)|emblem)',
+    r'((instant|sorcery)|(noncreature|enchantment)).*spells',
+    r"((would reduce|your life total can't change)|(doesn't cause you to lose life|can't lose life))",
+    r'((you may pay|token with.*dies)|gain.*life if)',
+    r"((your opponents|you don't) control| combat damage)",
+    r'(airbend|exile).*(creature(s?\.|s? you control\.)$|permanents?)',
+    r'(enter|enters).*(as|become) a copy of (a|any) (creature|permanent|nonland permanent|artifact or creature) (on the battlefield|an opponent controls|that entered this turn)',
+    r'(flashback|exile it instead)',
+    r'(tokens|creatures).*get.*(\+|\-).*\/(\+|\-).\.$',
+    r'(you|opponent) (control|sacrifice)',
+    r'^cycling (\{1\}|\sc)$',
     r'^cycling (\{B\}|\{1\}|\{2\})$',
     r'^cycling \{1\}\{B\}$',
-    r'^cycling (\{1\}|\sc)$',
-    r'^Sacrifice a Goblin:',
-    r'^{T}: Add ',
-    r'^{T}: Add',
-    r'^Equip \{2\}\sc',
     r'^Equip \{1\}\sc',
+    r'^Equip \{2\}\sc',
     r'^Equip \{3\}\sc',
+    r'^escape',
+    r'^Sacrifice a Goblin:',
+    r'^{T}:',
+    r'^{T}: Add ',
+    r'create.*(copy|copies).*target.*(creature|permanent)',
+    r'creature.*enters.*counter on each creature(\.| you control\.)',
+    r'dealt damage.*this turn',
+    r'each creature target player.*copy',
+    r'prevent.*damage.*to you',
+    r'sacrifice.*((a |an ).*creature|~).*:',
+    r'spells.*((\{2\}|\{X\}) less to cast|\{1\} less to cast for each)',
+    r'spells.*(that|each) target',
+    r'target .*you control',
+    r'When ~ enters.*(create.*(clue|treasure|food|heartwood|blood|junk|artifact)|investigate).*..*',
+    r'whenever.*(a |another).*creature.*dies.*you gain',
+    r'whenever.*sacrifice.*(creature|permanent).*you gain.*life',
+    r'you gain protection from',
+    r'you may cast.*cop(y|ies)',
+    r'~ enters, create.*creature token',
 ]
 
 # the shapes catastrophic backtracking is made of
@@ -25,6 +51,10 @@ DANGEROUS_PATTERNS = [
     r'([a-z]+)*z',
     r'(a{2,4})+',
     r'(\w+\s?)*$',
+    r'((a+))+',
+    r'(x(a|b))*',
+    r'((a|b)?)+',
+    r'(a|b){2}',
 ]
 
 
@@ -44,6 +74,13 @@ class SafeRegexTests(SimpleTestCase):
         validate_safe_regex(r'(a|b)c')
         validate_safe_regex(r'(a+)b')
         validate_safe_regex(r'a+b+c+')
+
+    def test_an_optional_group_may_repeat_or_choose_within_itself(self):
+        validate_safe_regex(r'(a|b)?c')
+        validate_safe_regex(r'( and have [^.]+)?\.')
+        validate_safe_regex(r'(a+){0,1}b')
+        validate_safe_regex(r'(a|b){1}c')
+        validate_safe_regex(r'(x(a|b)?)?c')
 
     def test_a_brace_is_a_repetition_only_when_a_digit_follows_it(self):
         # a query writes a mana symbol without escaping it, and {T} is not a repetition of anything

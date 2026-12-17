@@ -18,7 +18,7 @@ from django.urls import reverse
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.tasks import TaskResult
-from spellbook.models import Card, Explanation, FeatureAttribute, FeatureNeededInCombo, FeatureProducedInCombo, Template, Feature, Combo, CardInCombo, TemplateInCombo, Variant, VariantSuggestion, CardUsedInVariantSuggestion, TemplateRequiredInVariantSuggestion, ZoneLocation
+from spellbook.models import Card, Explanation, FeatureAttribute, FeatureNeededInCombo, FeatureProducedInCombo, Template, Feature, Combo, CardInCombo, TemplateInCombo, Variant, VariantIncludesCombo, VariantOfCombo, VariantSuggestion, CardUsedInVariantSuggestion, TemplateRequiredInVariantSuggestion, ZoneLocation
 from spellbook.models.references import ALIAS_MARKER, ALIAS_PREFIX, ATTRIBUTE_NAME_RESERVED_CHARACTERS, BUILT_IN_KEYS, FACE_MARKER, FEATURE_NAME_RESERVED_CHARACTERS, KEY_MARKER, LINE_REFERENCE_PREFIX, REFERENCE_BRACKETS, SELECTOR_MARKER, attribute_keys_referenced, references_past_copies_needed, references_to_features_not_needed, references_to_unknown_keys
 from spellbook.models.utils import sanitize_newlines_apostrophes_and_quotes
 from spellbook.tasks import generate_variants_task
@@ -299,18 +299,26 @@ class VariantRelatedFilter(CustomFilter):
         return [
             ('unused', 'Unused'),
             ('overlapping', 'Overlapping'),
+            ('redundant', 'Redundant'),
+            ('not_working', 'Not Working'),
         ]
 
     def filter(self, value: str) -> Q:
+        generated = VariantOfCombo.objects.filter(combo=OuterRef('pk'))
         match value:
             case 'unused':
-                return Q(included_in_variants__isnull=True)
+                return Q(~Exists(VariantIncludesCombo.objects.filter(combo=OuterRef('pk'))), status__in=(Combo.Status.GENERATOR, Combo.Status.UTILITY))
             case 'overlapping':
                 return Q(
                     pk__in=Combo.objects.alias(
                         possible_overlaps=Count('variants__of', distinct=True),
                     ).filter(possible_overlaps__gt=1),
                 )
+            case 'redundant':
+                generated_by_another = VariantOfCombo.objects.filter(variant=OuterRef('variant')).exclude(combo=OuterRef(OuterRef('pk')))
+                return Q(Exists(generated), ~Exists(generated.exclude(Exists(generated_by_another))))
+            case 'not_working':
+                return Q(Exists(generated), ~Exists(generated.exclude(variant__status=Variant.Status.NOT_WORKING)))
         return Q()
 
 

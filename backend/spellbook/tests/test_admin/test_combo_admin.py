@@ -876,15 +876,29 @@ class ComboAdminChangelistTests(ComboAdminTestCase):
         combo = Combo.objects.alias(variants_of=Count('variants')).filter(variants_of__gt=1).first()
         assert combo is not None
         other = Combo.objects.exclude(pk=combo.pk).first()
+        assert other is not None
         for variant in combo.variants.all():
             variant.of.add(other)
+        not_working = Combo.objects.filter(variants__isnull=False).exclude(pk__in=(combo.pk, other.pk)).first()
+        assert not_working is not None
+        not_working.variants.update(status=Variant.Status.NOT_WORKING)
         recompute_all_counts()
-        unused = Combo.objects.filter(included_in_variants__isnull=True).count()
-        overlapping = sum(1 for c in Combo.objects.all() if Combo.objects.filter(variants__in=c.variants.all()).distinct().count() > 1)
+        combos = list(Combo.objects.all())
+        unused = sum(1 for c in combos if c.status in (Combo.Status.GENERATOR, Combo.Status.UTILITY) and not c.included_in_variants.exists())
+        overlapping = sum(1 for c in combos if Combo.objects.filter(variants__in=c.variants.all()).distinct().count() > 1)
+        redundant = sum(1 for c in combos if c.variants.exists() and all(v.of.exclude(pk=c.pk).exists() for v in c.variants.all()))
+        all_not_working = sum(1 for c in combos if c.variants.exists() and not c.variants.exclude(status=Variant.Status.NOT_WORKING).exists())
         self.assertGreater(overlapping, 0)
+        self.assertGreater(redundant, 0)
+        self.assertGreater(all_not_working, 0)
         response = self.client.get(reverse('admin:spellbook_combo_changelist'), query_params={'_facets': 'True'})  # type: ignore
         self.assertContains(response, f'Unused ({unused})')
         self.assertContains(response, f'Overlapping ({overlapping})')
+        self.assertContains(response, f'Redundant ({redundant})')
+        self.assertContains(response, f'Not Working ({all_not_working})')
+        for value, expected in (('unused', unused), ('redundant', redundant), ('not_working', all_not_working)):
+            response = self.client.get(reverse('admin:spellbook_combo_changelist'), query_params={'in_variants': value})  # type: ignore
+            self.assertEqual(response.context['cl'].result_count, expected)
 
 
 class ComboFromSuggestionTests(SpellbookTestCaseWithSeeding):

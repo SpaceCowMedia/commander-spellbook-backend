@@ -16,6 +16,7 @@ from spellbook.transformers.variants_query_transformer import variants_query_par
 from spellbook.serializers import VariantSerializer
 from spellbook.tasks import export_variants_task, notify_task, generate_variants_task
 from .utils import IdentityFilter, SpellbookModelAdmin, SpellbookAdminForm, CardCountListFilter
+from .card_admin import card_images
 from .ingredient_admin import IngredientAdmin
 
 
@@ -160,6 +161,15 @@ class VariantAdmin(SpellbookModelAdmin):
     actions = [status_action(status) for status in Variant.Status]
     search_fields = ['pk']
     search_help_text = 'You can search variants using the usual Commander Spellbook query syntax.'
+
+    def get_autocomplete_extra(self, request: HttpRequest, obj: Variant):
+        return {
+            'status': obj.get_status_display(),
+            'cards': [{'text': row.card.name, 'quantity': row.quantity} | card_images(row.card) for row in obj.cardinvariant_set.select_related('card').order_by('order', 'pk')],
+            'templates': [{'text': row.template.name, 'quantity': row.quantity} for row in obj.templateinvariant_set.select_related('template').order_by('order', 'pk')],
+            'needs': [],
+            'produces': [{'text': row.feature.name, 'quantity': row.quantity} for row in obj.featureproducedbyvariant_set.select_related('feature').order_by('pk')],
+        }
 
     @admin.display(description='produces')
     def produces_link(self, obj: Variant):

@@ -3,11 +3,11 @@ from django.contrib import admin
 from django.contrib.admin import action
 from django.utils import timezone
 from spellbook.tasks import notify_task, EventNotification
-from .utils import SpellbookAdminForm, SpellbookModelAdmin
+from .utils import SpellbookAdminForm, SpellbookModelAdmin, SpellbookTabularInline
 from spellbook.models import Combo, VariantUpdateSuggestion, VariantInVariantUpdateSuggestion
 
 
-class VariantInVariantUpdateSuggestionAdmin(admin.TabularInline):
+class VariantInVariantUpdateSuggestionAdmin(SpellbookTabularInline):
     model = VariantInVariantUpdateSuggestion
     extra = 0
     verbose_name = 'variant in suggestion'

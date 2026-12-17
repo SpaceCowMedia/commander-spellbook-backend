@@ -7,10 +7,10 @@ from django.utils.safestring import mark_safe
 from django.urls import reverse, path
 from django.http.request import HttpRequest
 from django.shortcuts import redirect
-from spellbook.models import VariantSuggestion, CardUsedInVariantSuggestion, TemplateRequiredInVariantSuggestion, FeatureProducedInVariantSuggestion
+from spellbook.models import Card, Template, VariantSuggestion, CardUsedInVariantSuggestion, TemplateRequiredInVariantSuggestion, FeatureProducedInVariantSuggestion
 from spellbook.tasks import notify_task, EventNotification
 from .ingredient_admin import OrderedIngredientAdmin
-from .utils import SpellbookModelAdmin, CardCountListFilter, CustomFilter
+from .utils import AutocompleteTextInput, SpellbookModelAdmin, SpellbookTabularInline, CardCountListFilter, CustomFilter
 
 
 class CardUsedInVariantSuggestionAdminInline(OrderedIngredientAdmin):
@@ -20,6 +20,8 @@ class CardUsedInVariantSuggestionAdminInline(OrderedIngredientAdmin):
     verbose_name_plural = 'Cards'
     max_num = VariantSuggestion.max_cards
 
+    formfield_name_overrides = {'card': {'widget': AutocompleteTextInput(Card, admin.site)}}
+
 
 class TemplateRequiredInVariantAdminInline(OrderedIngredientAdmin):
     fields = ['template', 'scryfall_query', *OrderedIngredientAdmin.fields]
@@ -28,8 +30,10 @@ class TemplateRequiredInVariantAdminInline(OrderedIngredientAdmin):
     verbose_name_plural = 'Templates'
     max_num = VariantSuggestion.max_templates
 
+    formfield_name_overrides = {'template': {'widget': AutocompleteTextInput(Template, admin.site)}}
 
-class FeatureProducedInVariantAdminInline(admin.TabularInline):
+
+class FeatureProducedInVariantAdminInline(SpellbookTabularInline):
     fields = ['feature']
     model = FeatureProducedInVariantSuggestion
     verbose_name = 'Feature'

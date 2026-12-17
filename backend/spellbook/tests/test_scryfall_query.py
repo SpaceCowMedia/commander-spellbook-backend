@@ -207,3 +207,8 @@ class ScryfallQueryTests(SpellbookTestCaseWithSeeding):
     def test_an_unreadable_query_is_rejected(self):
         with self.assertRaises(ValidationError):
             scryfall_query_parser('t:creature (')
+
+    def test_a_null_character_is_rejected_before_it_reaches_the_database(self):
+        for query in ('o:"a\x00"', 'o:/a\x00/'):
+            with self.subTest(query=query), self.assertRaisesMessage(ValidationError, 'Search query may not contain null characters.'):
+                scryfall_query_parser(query)

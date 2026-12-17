@@ -21,6 +21,7 @@ from common.hybridrouter import HybridRouter
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView, TokenVerifyView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView, SpectacularRedocView
 from api_docs import API_ROOT_DESCRIPTION
+from spellbook.admin.utils import SpellbookAutocompleteJsonView
 from spellbook.urls import router as spellbook_router
 from website.urls import router as website_router
 from . import views
@@ -45,7 +46,8 @@ urlpatterns = [
     path('token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('token/verify/', TokenVerifyView.as_view(), name='token_verify'),
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
-    # Admin
+    # Admin, whose autocomplete is replaced by routing its path to ours first
+    path('admin/autocomplete/', admin.site.admin_view(SpellbookAutocompleteJsonView.as_view(admin_site=admin.site))),
     path('admin/', admin.site.urls),
     # OpenApi
     path('schema/', SpectacularAPIView.as_view(), name='schema'),

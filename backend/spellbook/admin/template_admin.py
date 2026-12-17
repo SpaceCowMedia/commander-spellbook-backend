@@ -1,14 +1,21 @@
 from typing import Any
 from django.contrib import admin
-from django.db.models import Q
+from django.db import DataError, transaction
+from django.db.models import Q, QuerySet
+from django.http import HttpRequest
 from django.core.exceptions import ValidationError
 from spellbook.models import Card
 from spellbook.models.template import Template, TemplateReplacement
 from spellbook.transformers.scryfall_query_transformer import scryfall_query_parser
-from .utils import SpellbookAdminForm, SpellbookModelAdmin, CustomFilter
+from .card_admin import IMAGE_FIELDS, card_images
+from .utils import SpellbookAdminForm, SpellbookModelAdmin, SpellbookStackedInline, CustomFilter
 
 
-class TemplateReplacementAdminInline(admin.StackedInline):
+def matched_cards(template: Template) -> QuerySet[Card]:
+    return template.matches.order_by('-variant_count', 'pk').only('name', *IMAGE_FIELDS)
+
+
+class TemplateReplacementAdminInline(SpellbookStackedInline):
     model = TemplateReplacement
     extra = 0
     autocomplete_fields = ['card']
@@ -26,10 +33,13 @@ class TemplateAdminForm(SpellbookAdminForm):
                 if replacement_form_count > 0 and not all(self.data.get(f'templatereplacement_set-{i}-DELETE', 'off') == 'on' for i in range(replacement_form_count)):
                     self.add_error('scryfall_query', 'Cannot have both a Scryfall query and replacements')
             try:
-                if not Card.objects.filter(scryfall_query_parser(cleaned_data['scryfall_query'])).exists():
-                    self.add_error('scryfall_query', 'This query matches no card.')
+                with transaction.atomic():
+                    if not Card.objects.filter(scryfall_query_parser(cleaned_data['scryfall_query'])).exists():
+                        self.add_error('scryfall_query', 'This query matches no card.')
             except ValidationError as e:
                 self.add_error('scryfall_query', e)
+            except DataError as e:
+                self.add_error('scryfall_query', f'The database cannot read this query: {str(e).splitlines()[0]}')
         elif replacement_forms == '0':
             self.add_error('scryfall_query', 'Must have either a Scryfall query or replacements')
         return cleaned_data
@@ -63,3 +73,12 @@ class TemplateAdmin(SpellbookModelAdmin):
     ]
     list_filter = [TemplateReplacementsFilter]
     inlines = [TemplateReplacementAdminInline]
+
+    def render_change_form(self, request, context, add=False, change=False, form_url='', obj=None):
+        if obj is not None and obj.pk is not None:
+            context['matched_cards'] = matched_cards(obj)[:60]
+            context['matched_card_count'] = obj.matches.count()
+        return super().render_change_form(request, context, add, change, form_url, obj)
+
+    def get_autocomplete_extra(self, request: HttpRequest, obj: Template):
+        return {'examples': [{'text': card.name} | card_images(card) for card in matched_cards(obj)[:6]]}

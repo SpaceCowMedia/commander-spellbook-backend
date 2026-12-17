@@ -1,6 +1,5 @@
 import json
 from typing import cast
-from django.contrib.admin import TabularInline
 from django.contrib.auth import get_permission_codename
 from django.core.exceptions import ValidationError
 from django.db.models import TextField, CharField
@@ -10,7 +9,7 @@ from django.http import HttpRequest
 from spellbook.models import Explanation, FeatureAttribute, FeatureOfCard, Ingredient
 from spellbook.models.references import references_to_features_not_needed
 from spellbook.models.validators import validate_attributes
-from .utils import AttributesFormField, AttributesWidget, SpellbookAdminForm, join_for_message
+from .utils import AttributesFormField, AttributesWidget, SpellbookAdminForm, SpellbookTabularInline, join_for_message
 
 
 def _textarea():
@@ -122,7 +121,7 @@ class AttributesForm(SpellbookAdminForm):
             rows.update_or_create(producer=self.instance, attribute_id=attributes[name], defaults={'value': text})
 
 
-class WithFeatureAttributesAdminInline(TabularInline):
+class WithFeatureAttributesAdminInline(SpellbookTabularInline):
     '''An inline of the rows producing a feature: the related object, its fields, then its explanation and
     the attributes the feature is produced with, edited in a dialog of their own. Who cannot change the
     rows reads their explanation in columns instead.'''
@@ -161,7 +160,7 @@ class WithFeatureAttributesAdminInline(TabularInline):
         return formset
 
 
-class IngredientAdmin(TabularInline):
+class IngredientAdmin(SpellbookTabularInline):
     form = IngredientForm
     extra = 0
     classes = ['ingredient']

@@ -3,11 +3,12 @@ from dataclasses import dataclass
 from itertools import islice
 from typing import Any, Callable, Iterable, Sequence
 from datetime import datetime
-from django.db import router
+from django.db import DataError, router, transaction
 from django.db.models import Model, TextField, DateTimeField, Count, F, Func, IntegerField, Q, When, Case, Max, Subquery
 from django.contrib import admin, messages
 from django.db.models.query import QuerySet
-from django.http import HttpRequest
+from django.apps import apps
+from django.http import Http404, HttpRequest, JsonResponse
 from django.http.response import HttpResponse
 from django.forms import BoundField, ModelForm
 from django.shortcuts import redirect
@@ -15,13 +16,17 @@ from django.urls import NoReverseMatch, reverse
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.utils.formats import localize
+from django.core.checks import CheckMessage, Error
+from django.core.exceptions import FieldDoesNotExist, PermissionDenied, ValidationError
 from django.core.validators import EMPTY_VALUES
-from django.forms import JSONField as JSONFormField, Media, Textarea
-from django.contrib.admin import ActionLocation, ModelAdmin, action
+from django.forms import JSONField as JSONFormField, Media, Textarea, TextInput
+from django.contrib.admin.exceptions import NotRegistered
+from django.contrib.admin import ActionLocation, ModelAdmin, StackedInline, TabularInline, action
 from django.contrib.admin.utils import NestedObjects, display_for_value, lookup_spawns_duplicates, model_format_dict, quote
 from django.utils.text import capfirst
 from django.contrib.admin.widgets import AutocompleteSelect
-from django.contrib.admin.options import EMPTY_VALUE_STRING, IS_POPUP_VAR, TO_FIELD_VAR
+from django.contrib.admin.options import EMPTY_VALUE_STRING, IS_POPUP_VAR, TO_FIELD_VAR, BaseModelAdmin
+from django.contrib.admin.views.autocomplete import AutocompleteJsonView
 from django.contrib.admin.views.main import ORDER_VAR, ChangeList
 from django.template.loader import render_to_string
 from django.utils.safestring import SafeText
@@ -338,8 +343,115 @@ def limit_nested_list(nested: NestedDeletedObjects, limit: int | None) -> Nested
     return nested_list_from_deleted_objects(objects)
 
 
-class SpellbookModelAdmin(LocalDatetimeAdminMixin, SortableAdminBase, ModelAdmin):
+class SpellbookAutocompleteJsonView(AutocompleteJsonView):
+    '''Django's admin autocomplete, adding to each result the keys get_autocomplete_extra of its model admin gives,
+    the count of all results, and the messages of a search refusing its input, or of a database refusing the search, as a 400 response.
+    Asked without field_name, it searches the model app_label and model_name name, by primary key, or answers the object pk names.'''
+
+    def get(self, request, *args, **kwargs):
+        self.term, self.model_admin, self.source_field, to_field_name = self.process_request(request)
+        if not self.has_perm(request):
+            raise PermissionDenied
+        try:
+            self.object_list = self.get_queryset()
+            with transaction.atomic(using=self.object_list.db):
+                context = self.get_context_data()
+                results = [self.serialize_result(obj, to_field_name) for obj in context['object_list']]
+        except ValidationError as e:
+            return JsonResponse({'errors': e.messages}, status=400)
+        except DataError as e:
+            return JsonResponse({'errors': [str(e).splitlines()[0]]}, status=400)
+        return JsonResponse({
+            'results': results,
+            'pagination': {'more': context['page_obj'].has_next(), 'count': context['paginator'].count},
+        })
+
+    def process_request(self, request):
+        if 'field_name' in request.GET:
+            return super().process_request(request)
+        try:
+            model_admin = self.admin_site.get_model_admin(apps.get_model(request.GET['app_label'], request.GET['model_name']))
+        except (KeyError, LookupError, NotRegistered) as e:
+            raise PermissionDenied from e
+        if not model_admin.get_search_fields(request):
+            raise Http404(f'{type(model_admin).__qualname__} must have search_fields for the autocomplete_view.')
+        return request.GET.get('term', ''), model_admin, None, model_admin.opts.pk.attname
+
+    def get_queryset(self):
+        if self.source_field is not None:
+            return super().get_queryset()
+        pk = self.request.GET.get('pk')
+        if pk is not None:
+            try:
+                return self.model_admin.get_queryset(self.request).filter(pk=pk)
+            except (ValueError, ValidationError):
+                return self.model_admin.get_queryset(self.request).none()
+        queryset, use_distinct = self.model_admin.get_search_results(self.request, self.model_admin.get_queryset(self.request), self.term)
+        return queryset.distinct() if use_distinct else queryset
+
+    def serialize_result(self, obj, to_field_name):
+        result = super().serialize_result(obj, to_field_name)
+        get_autocomplete_extra = getattr(self.model_admin, 'get_autocomplete_extra', None)
+        if get_autocomplete_extra is not None:
+            result |= get_autocomplete_extra(self.request, obj)
+        return result
+
+
+class AutocompleteTextInput(TextInput):
+    '''A text input completed by the admin autocomplete of a model,
+    which admin_autocomplete.js starts on its own with the jQuery UI the page loads.'''
+
+    def __init__(self, model: type[Model], admin_site: admin.AdminSite, attrs=None):
+        super().__init__(attrs)
+        self.model = model
+        self.admin_site = admin_site
+
+    def build_attrs(self, base_attrs, extra_attrs=None):
+        attrs = super().build_attrs(base_attrs, extra_attrs)
+        attrs.update({
+            'data-ajax--url': reverse(f'{self.admin_site.name}:autocomplete'),
+            'data-app-label': self.model._meta.app_label,
+            'data-model-name': self.model._meta.model_name,
+            'class': f'{attrs.get("class", "")} admin-text-autocomplete'.strip(),
+        })
+        return attrs
+
+
+class FormfieldNameOverridesMixin(BaseModelAdmin):
+    '''formfield_overrides by field name, which win over the ones by field class and lose to the widgets a form names.'''
+    formfield_name_overrides: dict[str, dict[str, Any]] = {}
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        return super().formfield_for_dbfield(db_field, request, **(self.formfield_name_overrides.get(db_field.name, {}) | kwargs))
+
+    def check(self, **kwargs) -> list[CheckMessage]:
+        errors = super().check(**kwargs)
+        for name in self.formfield_name_overrides:
+            try:
+                self.model._meta.get_field(name)
+            except FieldDoesNotExist:
+                errors.append(Error(
+                    f'formfield_name_overrides names {name}, which is not a field of {self.model._meta.label}.',
+                    obj=type(self),
+                    id='spellbook.E002',
+                ))
+        return errors
+
+
+class SpellbookTabularInline(FormfieldNameOverridesMixin, TabularInline):
+    pass
+
+
+class SpellbookStackedInline(FormfieldNameOverridesMixin, StackedInline):
+    pass
+
+
+class SpellbookModelAdmin(FormfieldNameOverridesMixin, LocalDatetimeAdminMixin, SortableAdminBase, ModelAdmin):
     form = SpellbookAdminForm
+
+    class Media:
+        js = ['admin/js/jquery.init.js', 'admin/js/admin_autocomplete.js']
+
     delete_confirmation_max_display = None
     delete_confirmation_max_objects = 100
     search_help_text = 'Type text to search for, using spaces to separate multiple terms.' \
@@ -351,6 +463,10 @@ class SpellbookModelAdmin(LocalDatetimeAdminMixin, SortableAdminBase, ModelAdmin
     formfield_overrides = {
         TextField: {'widget': NormalizedTextareaWidget},
     }
+
+    def get_autocomplete_extra(self, request: HttpRequest, obj: Any) -> dict[str, Any]:
+        '''Keys added to the result of the admin autocomplete for this object.'''
+        return {}
 
     def get_search_results(self, request, queryset, search_term: str):
         result = queryset

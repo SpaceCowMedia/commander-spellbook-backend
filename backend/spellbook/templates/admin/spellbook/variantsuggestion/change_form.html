@@ -13,11 +13,13 @@
             django.jQuery(function() {
                 // Initialize all autocomplete widgets except the one in the template
                 // form used when a new formset is added.
-                django.jQuery('td.field-card>input[type=text]').autocompleteCardsPreview();
+                django.jQuery('td.field-card>input[type=text]').autocompletePreview();
+                django.jQuery('td.field-template>input[type=text]').autocompletePreview('template');
             });
 
             document.addEventListener('formset:added', (event) => {
-                django.jQuery(event.target).find('td.field-card>input[type=text]').autocompleteCardsPreview();
+                django.jQuery(event.target).find('td.field-card>input[type=text]').autocompletePreview();
+                django.jQuery(event.target).find('td.field-template>input[type=text]').autocompletePreview('template');
             });
         }
     </script>

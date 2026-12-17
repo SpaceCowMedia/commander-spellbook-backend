@@ -10,11 +10,85 @@
             django.jQuery(function() {
                 // Initialize all autocomplete widgets except the one in the template
                 // form used when a new formset is added.
-                django.jQuery('.admin-autocomplete[data-field-name=card]').not('[name*=__prefix__]').select2CardsPreview();
+                django.jQuery('.admin-autocomplete[data-field-name=card]').not('[name*=__prefix__]').select2Preview();
             });
 
             document.addEventListener('formset:added', (event) => {
-                django.jQuery(event.target).find('.admin-autocomplete[data-field-name=card]').select2CardsPreview();
+                django.jQuery(event.target).find('.admin-autocomplete[data-field-name=card]').select2Preview();
+            });
+
+            const shownCount = 60;
+
+            const fetchMatches = (query, page) => django.jQuery.ajax({
+                url: card_info.preview_source.getAttribute('data-ajax--url'),
+                dataType: 'json',
+                data: { app_label: card_info.preview_source.dataset.appLabel, model_name: 'card', term: '', template_query: query, page: page },
+            });
+
+            const renderMatches = (module, data, cards) => {
+                const grid = django.jQuery('<div>', { class: 'card-grid' }).append(cards.map(card => {
+                    const image = card.image_uri_front_normal
+                        ? django.jQuery('<img>', { class: 'card-image', src: card.image_uri_front_normal, alt: card.text, loading: 'lazy' })
+                        : django.jQuery('<span>', { class: 'card-placeholder', text: card.text });
+                    return django.jQuery('<a>', { href: module.dataset.cardUrl.replace('__pk__', card.id), title: card.text }).append(image);
+                }));
+                const count = data.pagination.count;
+                django.jQuery(module).empty().append(
+                    django.jQuery('<h2>', { text: `Cards matching this query: ${count}${count > cards.length ? `, the ${cards.length} most used shown` : ''}` }),
+                    grid,
+                );
+            };
+
+            django.jQuery(function() {
+                const module = document.querySelector('.template-matches');
+                const input = document.getElementById('id_scryfall_query');
+                if (!module || !input) {
+                    return;
+                }
+                const saved = { html: module.innerHTML, hidden: module.hidden, query: input.value.trim() };
+                let latest = 0;
+                let timer = null;
+                const update = async () => {
+                    const request = ++latest;
+                    const query = input.value.trim();
+                    if (!query || query === saved.query) {
+                        module.innerHTML = saved.html;
+                        module.hidden = saved.hidden;
+                        module.classList.remove('loading');
+                        return;
+                    }
+                    module.classList.add('loading');
+                    let data;
+                    const cards = [];
+                    try {
+                        for (let page = 1; cards.length < shownCount; page++) {
+                            data = await fetchMatches(query, page);
+                            if (request !== latest) {
+                                return;
+                            }
+                            cards.push(...data.results);
+                            if (!data.pagination.more) {
+                                break;
+                            }
+                        }
+                        renderMatches(module, data, cards);
+                    } catch (error) {
+                        if (request !== latest) {
+                            return;
+                        }
+                        const errors = error.responseJSON?.errors ?? ['The cards this query matches could not be loaded.'];
+                        django.jQuery(module).empty().append(
+                            django.jQuery('<h2>', { text: 'This query cannot be read' }),
+                            errors.map(message => django.jQuery('<p>', { class: 'errornote', text: message })),
+                        );
+                    }
+                    module.hidden = false;
+                    module.classList.remove('loading');
+                };
+                input.addEventListener('input', () => {
+                    clearTimeout(timer);
+                    timer = setTimeout(update, 500);
+                });
             });
         }
     </script>
@@ -22,6 +96,25 @@
 
 {% block after-content %}
     {{ block.super }}
+    <div class="module template-matches" data-card-url="{% url 'admin:spellbook_card_change' '__pk__' %}"{% if matched_card_count is None %} hidden{% endif %}>
+        {% if matched_card_count is not None %}
+            <h2>Cards matching this template as last saved: {{ matched_card_count }}</h2>
+            <div class="card-grid">
+                {% for card in matched_cards %}
+                    <a href="{% url 'admin:spellbook_card_change' card.pk %}" title="{{ card.name }}">
+                        {% if card.image_uri_front_normal %}
+                            <img class="card-image" src="{{ card.image_uri_front_normal }}" alt="{{ card.name }}" loading="lazy">
+                        {% else %}
+                            <span class="card-placeholder">{{ card.name }}</span>
+                        {% endif %}
+                    </a>
+                {% endfor %}
+            </div>
+            {% if matched_card_count > matched_cards|length %}
+                <p><a href="{% url 'admin:spellbook_card_changelist' %}?matched_by__pk={{ original.pk }}">View all {{ matched_card_count }} cards matching {{ original.name }}...</a></p>
+            {% endif %}
+        {% endif %}
+    </div>
     <table>
         <thead>
             <tr>

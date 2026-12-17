@@ -3,8 +3,16 @@ from django.contrib.admin import ActionLocation, action
 from django.db.models import Q, QuerySet
 from django.http.request import HttpRequest
 from spellbook.models import Card, CardType
+from spellbook.tasks.template_matches import template_query_filter
 from .utils import IdentityFilter, SpellbookModelAdmin, CustomFilter, join_for_message, object_tool
 from .ingredient_admin import FeatureOfCardAdmin
+
+
+IMAGE_FIELDS = [field for field in Card.scryfall_fields() if field.startswith('image_uri_')]
+
+
+def card_images(card: Card) -> dict[str, str | None]:
+    return {field: getattr(card, field) for field in IMAGE_FIELDS}
 
 
 class ManagedByScryfallFilter(CustomFilter):
@@ -121,6 +129,7 @@ class CardAdmin(SpellbookModelAdmin):
             return False
         if lookup in (
             'features__pk',
+            'matched_by__pk',
         ):
             return True
         return super().lookup_allowed(lookup, value, request)  # type: ignore  # deprecated typing
@@ -156,3 +165,12 @@ class CardAdmin(SpellbookModelAdmin):
         if obj.number is None:
             return super().has_delete_permission(request, obj)
         return super().has_delete_permission(request, obj) and not obj.used_in_combos.exists() and not obj.used_in_variants.exists()
+
+    def get_search_results(self, request, queryset, search_term):
+        template_query = request.GET.get('template_query')
+        if template_query is not None:
+            queryset = queryset.filter(template_query_filter(template_query)).order_by('-variant_count', 'pk')
+        return super().get_search_results(request, queryset, search_term)
+
+    def get_autocomplete_extra(self, request: HttpRequest, obj: Card):
+        return card_images(obj)

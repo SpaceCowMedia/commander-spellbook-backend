@@ -46,6 +46,8 @@ def parse_query(parser: Lark, query_string: str, max_leaves: int | None = MAX_QU
     query_string = query_string.strip()
     if len(query_string) > MAX_QUERY_LENGTH:
         raise ValidationError('Search query is too long.')
+    if '\x00' in query_string:
+        raise ValidationError('Search query may not contain null characters.')
     try:
         query = parser.parse(query_string)
         if max_leaves is not None and query.leaves > max_leaves:  # type: ignore

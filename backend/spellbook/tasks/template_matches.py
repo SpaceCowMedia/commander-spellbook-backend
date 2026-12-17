@@ -1,19 +1,24 @@
 from collections import defaultdict
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from spellbook.models import Card, Template, TemplateMatch, DEFAULT_BATCH_SIZE
 from spellbook.transformers.scryfall_query_transformer import scryfall_query_parser
 
 
-def matching_card_ids(template: Template) -> set[int]:
-    '''The cards a template stands for.
+def template_query_filter(query: str) -> Q:
+    '''The cards a template query stands for.
 
     A query is read as naming a card that could be played in the combo asking for the template, so it
-    is narrowed to what Commander allows, the way the link an editor clicks on is; a replacement list
-    is taken exactly as the editor wrote it.'''
+    is narrowed to what Commander allows, the way the link an editor clicks on is.'''
+    return scryfall_query_parser(query) & Q(legal_commander=True)
+
+
+def matching_card_ids(template: Template) -> set[int]:
+    '''The cards a template stands for: those its query stands for, or its replacement list taken
+    exactly as the editor wrote it.'''
     if template.scryfall_query:
         return set(
             Card.objects
-            .filter(scryfall_query_parser(template.scryfall_query), legal_commander=True)
+            .filter(template_query_filter(template.scryfall_query))
             .order_by()
             .values_list('pk', flat=True)
         )

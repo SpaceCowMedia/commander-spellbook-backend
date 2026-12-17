@@ -143,6 +143,21 @@ class SafeRegexTests(SimpleTestCase):
         with self.assertRaises(ValidationError):
             validate_safe_regex('a' * (MAX_REGEX_LENGTH + 1))
 
+    def test_what_postgresql_does_not_read_is_refused(self):
+        # Python accepts every one of these, and PostgreSQL fails the query reading it
+        for pattern in (r'\N{BULLET}', r'[\N{BULLET}]', r'a\z', r'a++', r'a*+b', r'a?+b', r'a{2}+', r'a{1,2}+', r'(a)++'):
+            with self.subTest(pattern=pattern), self.assertRaisesMessage(ValidationError, 'PostgreSQL does not read'):
+                validate_safe_regex(pattern)
+
+    def test_a_bracket_inside_a_character_class_is_refused_unless_escaped(self):
+        # PostgreSQL opens a class name, a collating element or an equivalence class with it, Python reads a bracket
+        for pattern in (r'[[:alpha:]]', r'[^[:space:]]', r'[a[]', r'[[.a.]]', r'[[=a=]]', r'[[a]]'):
+            with self.subTest(pattern=pattern), self.assertRaisesMessage(ValidationError, 'A bracket inside a character class must be written'):
+                validate_safe_regex(pattern)
+        for pattern in (r'[\[a]', r'[]a]', r'[^]a]', r'\[a\]', r'[a-z]\[', r'a+?b', r'a{1,2}?b', r'\\N', r'\\z'):
+            with self.subTest(pattern=pattern):
+                validate_safe_regex(pattern)
+
     def test_a_quantifier_inside_a_character_class_is_not_one(self):
         validate_safe_regex(r'([*+?]+)a')
 

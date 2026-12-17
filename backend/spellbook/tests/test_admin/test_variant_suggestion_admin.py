@@ -41,3 +41,13 @@ class VariantSuggestionAdminTests(SpellbookTestCaseWithSeeding):
                 )
                 self.assertEqual(response.status_code, 302)
                 self.assertEqual(VariantSuggestion.objects.get(pk=self.s1_id).status, VariantSuggestion.Status.REJECTED)
+
+    def test_card_names_find_their_cards_through_the_autocomplete_of_the_admin(self):
+        response = self.client.get(reverse('admin:spellbook_variantsuggestion_change', args=[self.s1_id]))
+        self.assertContains(response, f'data-ajax--url="{reverse("admin:autocomplete")}" data-app-label="spellbook" data-model-name="card" class="admin-text-autocomplete"', count=3)
+        self.assertContains(response, f'data-ajax--url="{reverse("admin:autocomplete")}" data-app-label="spellbook" data-model-name="template" class="admin-text-autocomplete"')
+        for script in ('admin/js/jqueryui/1.13.2/jquery-ui.min.js', 'admin/js/admin_autocomplete.js'):
+            with self.subTest(script=script):
+                self.assertContains(response, script, count=1)
+        content = response.content.decode()
+        self.assertLess(content.index('admin/js/jquery.init.js'), content.index('admin/js/admin_autocomplete.js'))

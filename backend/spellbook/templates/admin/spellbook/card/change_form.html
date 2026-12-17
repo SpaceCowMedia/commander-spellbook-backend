@@ -15,19 +15,6 @@
 
 {% block admin_change_form_document_ready %}
     {{ block.super }}
-    {% if original.oracle_id %}
-    <script>
-        // trigger on page load if card is already selected
-        django.jQuery(function() {
-            const oracle_id = '{{ original.oracle_id }}';
-            if (oracle_id) {
-                card_info.update_card_oracle_image(
-                    oracle_id,
-                    document.getElementById('card-images'));
-            }
-        });
-    </script>
-    {% endif %}
     <script>
         const identityMap = {% mana_identities_map %};
         const autocomplete = django.jQuery('#id_name')
@@ -195,7 +182,7 @@
                     .attr('data-value', item.value)
                     .append(item.label)
                     .appendTo(ul);
-                card_info.setup_tooltip(item.value, newItem);
+                card_info.setup_image_tooltip(newItem, () => card_info.fetch_card_html(item.value));
                 return newItem;
             };
         }
@@ -220,7 +207,12 @@
         <tbody>
             <tr>
                 <td id="card-images">
-                    <img src="{% static 'spellbook/images/card-back.png' %}" alt="Card image is not available yet">
+                    {% if original.image_uri_front_normal or original.image_uri_back_normal %}
+                        {% if original.image_uri_front_normal %}<img class="card-image" src="{{ original.image_uri_front_normal }}" alt="{{ original.name }}">{% endif %}
+                        {% if original.image_uri_back_normal %}<img class="card-image" src="{{ original.image_uri_back_normal }}" alt="{{ original.name }}">{% endif %}
+                    {% else %}
+                        <img src="{% static 'spellbook/images/card-back.png' %}" alt="Card image is not available yet">
+                    {% endif %}
                 </td>
             </tr>
         </tbody>

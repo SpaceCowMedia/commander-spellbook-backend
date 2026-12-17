@@ -21,6 +21,9 @@
             django.jQuery('.card-name').each((_, e) => {
                 card_info.setup_tooltip(e.text, e);
             });
+            django.jQuery('td.field-template a').each((_, e) => {
+                card_info.setup_preview_tooltip(e.text, e, 'template');
+            });
         });
     </script>
 {% endblock %}

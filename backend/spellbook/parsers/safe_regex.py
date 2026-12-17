@@ -13,7 +13,10 @@ MAX_REGEX_LENGTH = 256
 MAX_REPETITION = 64
 
 QUANTIFIERS = '*+?'
-LAZY_OR_POSSESSIVE = '?+'
+LAZY = '?'
+POSSESSIVE = '+'
+# escapes Python reads and PostgreSQL refuses
+UNSHARED_ESCAPES = 'Nz'
 
 
 def expand_card_name(pattern: str) -> str:
@@ -86,6 +89,37 @@ def read_escape(pattern: str, start: int) -> tuple[int, str | None, bool]:
     return start + 2, casefold_atom(escape) if escape not in 'AbBdDsSwWzZ' else None, escape in 'AbBzZ'
 
 
+def skip_lazy(pattern: str, position: int) -> int:
+    '''The position past the mark making the quantifier before it lazy, if one is there.'''
+    if position < len(pattern) and pattern[position] == POSSESSIVE:
+        raise ValidationError('A regular expression may not use possessive quantifiers such as a++, which PostgreSQL does not read.')
+    if position < len(pattern) and pattern[position] == LAZY:
+        return position + 1
+    return position
+
+
+def validate_shared_syntax(pattern: str):
+    '''Refuses what PostgreSQL, which runs the pattern in production, reads differently from Python, which
+    checks it here and runs it on SQLite: the escapes only Python knows, and a bracket inside a character
+    class, which opens [:alpha:], [.a.] or [=a=] for PostgreSQL and is a plain character for Python.'''
+    class_end = -1
+    position = 0
+    while position < len(pattern):
+        character = pattern[position]
+        if character == '\\':
+            escape = pattern[position + 1:position + 2]
+            if escape and escape in UNSHARED_ESCAPES:
+                raise ValidationError(f'A regular expression may not use \\{escape}, which PostgreSQL does not read.')
+            position += 2
+            continue
+        if position < class_end:
+            if character == '[':
+                raise ValidationError('A bracket inside a character class must be written \\[ in a regular expression.')
+        elif character == '[':
+            class_end = end_of_class(pattern, position) - 1
+        position += 1
+
+
 def read_quantifier(pattern: str, start: int) -> tuple[int, bool, bool, bool, int | None]:
     '''The position past a quantifier at `start`, whether one was there at all, whether its result can vary,
     and whether it can match what it applies to more than once.
@@ -95,9 +129,7 @@ def read_quantifier(pattern: str, start: int) -> tuple[int, bool, bool, bool, in
     if start >= len(pattern):
         return start, False, False, False, None
     if pattern[start] in QUANTIFIERS:
-        position = start + 1
-        if position < len(pattern) and pattern[position] in LAZY_OR_POSSESSIVE:
-            position += 1
+        position = skip_lazy(pattern, start + 1)
         return position, True, True, pattern[start] != '?', 1 if pattern[start] == '+' else 0
     if pattern[start] == '{' and start + 1 < len(pattern) and is_ascii_digit(pattern[start + 1]):
         end = pattern.find('}', start)
@@ -116,9 +148,7 @@ def read_quantifier(pattern: str, start: int) -> tuple[int, bool, bool, bool, in
         for bound in bounds:
             if bound and int(bound) > MAX_REPETITION:
                 raise ValidationError(f'A regular expression may not repeat anything more than {MAX_REPETITION} times.')
-        position = end + 1
-        if position < len(pattern) and pattern[position] in LAZY_OR_POSSESSIVE:
-            position += 1
+        position = skip_lazy(pattern, end + 1)
         return position, True, upper != lower, upper is None or upper > 1, lower
     return start, False, False, False, None
 
@@ -137,6 +167,7 @@ def validate_safe_regex(pattern: str):
         re.compile(pattern)
     except (re.error, OverflowError, RecursionError, ValueError) as e:
         raise ValidationError(f'Invalid regular expression: {e}') from e
+    validate_shared_syntax(pattern)
     enclosing: list[tuple[bool, list[str | None], bool, bool]] = []
     # whether the group being read holds a quantifier or an alternation, its nested groups included
     ambiguous = False

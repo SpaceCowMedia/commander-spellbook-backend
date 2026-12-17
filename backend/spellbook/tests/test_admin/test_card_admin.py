@@ -54,6 +54,7 @@ class CardAdminTests(SpellbookTestCaseWithSeeding):
         ids = {result['id'] for result in results}
         self.assertIn(str(curated.number), ids)
         self.assertNotIn(str(uncurated.pk), ids)
+        self.assertIn({'id': str(curated.number), 'text': curated.name} | self.stored_images(curated), results)
 
     def test_change_view_offers_the_curate_button_only_when_uncurated(self):
         self.client.force_login(self.admin)
@@ -110,3 +111,66 @@ class CardAdminTests(SpellbookTestCaseWithSeeding):
         response = self.client.get(reverse('admin:spellbook_variant_changelist'), {'uses__pk': card.pk})
         self.assertEqual(response.status_code, 200)
         self.assertEqual({variant.id for variant in response.context['cl'].result_list}, variants)
+
+    def test_autocomplete_without_a_field_searches_every_card(self):
+        self.client.force_login(self.admin)
+        uncurated = Card.objects.create(name='Uncurated A A')
+        url = reverse('admin:autocomplete')
+        response = self.client.get(url, query_params={'app_label': 'spellbook', 'model_name': 'card', 'term': 'a a'})  # type: ignore
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['results'][:2], [
+            {'id': str(card.pk), 'text': card.name} | self.stored_images(card)
+            for card in (Card.objects.get(number=self.c1_id), uncurated)
+        ])
+        for query in ({'app_label': 'spellbook'}, {'app_label': 'spellbook', 'model_name': 'nosuchmodel'}, {'app_label': 'spellbook', 'model_name': 'templatematch'}):
+            with self.subTest(query=query):
+                self.assertEqual(self.client.get(url, query_params=query).status_code, 403)  # type: ignore
+
+    def test_autocomplete_answers_other_fields_as_django_does(self):
+        self.client.force_login(self.admin)
+        url = reverse('admin:autocomplete')
+        response = self.client.get(url, query_params={  # type: ignore
+            'app_label': 'spellbook',
+            'model_name': 'featureneededincombo',
+            'field_name': 'feature',
+            'term': '',
+        })
+        self.assertEqual(response.status_code, 200)
+        results = response.json()['results']
+        self.assertTrue(results)
+        self.assertEqual({key for result in results for key in result}, {'id', 'text'})
+        response = self.client.get(url, query_params={  # type: ignore
+            'app_label': 'spellbook',
+            'model_name': 'cardusedinvariantsuggestion',
+            'field_name': 'battlefield_card_state',
+            'term': 'a',
+        })
+        self.assertEqual(response.status_code, 403)
+
+    def stored_images(self, card: Card) -> dict[str, str | None]:
+        fields = [field for field in Card.scryfall_fields() if field.startswith('image_uri_')]
+        self.assertIn('image_uri_front_normal', fields)
+        return {field: getattr(card, field) for field in fields}
+
+    def test_change_view_shows_the_stored_images(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse('admin:spellbook_card_change', args=[Card.objects.get(number=self.c1_id).pk]))
+        self.assertContains(response, '<img class="card-image" src="http://localhost/x.jpg" alt="A A">', html=True)
+        self.assertNotContains(response, 'card-back.png')
+        response = self.client.get(reverse('admin:spellbook_card_change', args=[Card.objects.get(number=self.c2_id).pk]))
+        self.assertContains(response, 'card-back.png')
+
+    def test_previews_read_the_stored_images(self):
+        self.client.force_login(self.admin)
+        self.generate_variants()
+        pages = [
+            reverse('admin:spellbook_card_changelist'),
+            reverse('admin:spellbook_combo_change', args=[self.b1_id]),
+            reverse('admin:spellbook_variant_change', args=[Variant.objects.first().pk]),  # type: ignore[union-attr]
+            reverse('admin:spellbook_variantsuggestion_change', args=[self.s1_id]),
+        ]
+        for page in pages:
+            with self.subTest(page=page):
+                response = self.client.get(page)
+                self.assertContains(response, f'card_info.js" data-ajax--url="{reverse("admin:autocomplete")}" data-app-label="spellbook" data-preview-links=')
+                self.assertContains(response, 'admin/js/admin_autocomplete.js', count=1)

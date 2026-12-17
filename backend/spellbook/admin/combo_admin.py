@@ -22,7 +22,8 @@ from spellbook.models import Card, Explanation, FeatureAttribute, FeatureNeededI
 from spellbook.models.references import ALIAS_MARKER, ALIAS_PREFIX, ATTRIBUTE_NAME_RESERVED_CHARACTERS, BUILT_IN_KEYS, FACE_MARKER, FEATURE_NAME_RESERVED_CHARACTERS, KEY_MARKER, LINE_REFERENCE_PREFIX, REFERENCE_BRACKETS, SELECTOR_MARKER, attribute_keys_referenced, references_past_copies_needed, references_to_features_not_needed, references_to_unknown_keys
 from spellbook.models.utils import sanitize_newlines_apostrophes_and_quotes
 from spellbook.tasks import generate_variants_task
-from .utils import ReferencesAutocompleteMixin, SpellbookModelAdmin, SpellbookAdminForm, CustomFilter, IngredientCountListFilter, attribute_autocomplete_source, join_for_message, object_tool
+from .utils import ReferencesAutocompleteMixin, SpellbookModelAdmin, SpellbookTabularInline, SpellbookAdminForm, CustomFilter, IngredientCountListFilter, attribute_autocomplete_source, join_for_message, object_tool
+from .card_admin import card_images
 from .ingredient_admin import ComboIngredientAdmin, IngredientForm, WithFeatureAttributesAdminInline
 
 
@@ -263,7 +264,7 @@ class FeatureProducedInComboAdminInline(ReferencesAutocompleteMixin, WithFeature
         return result
 
 
-class FeatureRemovedInComboAdminInline(admin.TabularInline):
+class FeatureRemovedInComboAdminInline(SpellbookTabularInline):
     model = Combo.removes.through
     extra = 0
     verbose_name = 'Feature'
@@ -347,6 +348,15 @@ class ComboAdmin(ReferencesAutocompleteMixin, SpellbookModelAdmin):
     ]
     list_display = ['name', 'id', 'status', 'allow_many_cards', 'allow_multiple_copies', 'updated', 'variant_count']
     actions = ['generate_variants']
+
+    def get_autocomplete_extra(self, request: HttpRequest, obj: Combo):
+        return {
+            'status': obj.get_status_display(),
+            'cards': [{'text': row.card.name, 'quantity': row.quantity} | card_images(row.card) for row in obj.cardincombo_set.select_related('card').order_by('order', 'pk')],
+            'templates': [{'text': row.template.name, 'quantity': row.quantity} for row in obj.templateincombo_set.select_related('template').order_by('order', 'pk')],
+            'needs': [{'text': row.feature.name, 'quantity': row.quantity} for row in obj.featureneededincombo_set.select_related('feature').order_by('order', 'pk')],
+            'produces': [{'text': row.feature.name, 'quantity': 1} for row in obj.featureproducedincombo_set.select_related('feature').order_by('pk')],
+        }
 
     def get_inline_formsets(self, request, formsets, inline_instances, obj=None, **kwargs):
         inline_admin_formsets = super().get_inline_formsets(request, formsets, inline_instances, obj=obj, **kwargs)

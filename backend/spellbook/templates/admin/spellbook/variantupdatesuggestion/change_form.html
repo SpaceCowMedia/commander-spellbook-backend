@@ -1,6 +1,24 @@
 {% extends "admin/change_form.html" %}
 {% load static %}
 
+{% block extrahead %}
+    {{ block.super }}
+    {% include 'admin/spellbook/includes/jqueryui_imports.html' %}
+    {% include 'admin/spellbook/includes/card_info_imports.html' %}
+    <script>
+        'use strict';
+        {
+            django.jQuery(function() {
+                django.jQuery('.admin-autocomplete[data-field-name=variant]').not('[name*=__prefix__]').select2Preview('variant');
+            });
+
+            document.addEventListener('formset:added', (event) => {
+                django.jQuery(event.target).find('.admin-autocomplete[data-field-name=variant]').select2Preview('variant');
+            });
+        }
+    </script>
+{% endblock %}
+
 {% block after-content %}
     <table>
         <thead>

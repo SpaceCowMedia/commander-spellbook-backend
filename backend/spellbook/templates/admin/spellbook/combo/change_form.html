@@ -18,19 +18,8 @@
                     featureSelect.on('select2:select', function() {
                         elementSelect.val(null).trigger('change');
                     });
-                    elementSelect.select2({
-                        ajax: {
-                            data: (params) => {
-                                return {
-                                    term: params.term,
-                                    page: params.page,
-                                    app_label: element.dataset.appLabel,
-                                    model_name: element.dataset.modelName,
-                                    field_name: element.dataset.fieldName,
-                                    feature_id: featureSelect.val(),
-                                };
-                            }
-                        }
+                    elementSelect.select2AdminAutocomplete({
+                        extraData: () => ({ feature_id: featureSelect.val() }),
                     });
                 });
                 return this;
@@ -39,13 +28,15 @@
             django.jQuery(function() {
                 // Initialize all autocomplete widgets except the one in the template
                 // form used when a new formset is added.
-                django.jQuery('.admin-autocomplete[data-field-name=card]').not('[name*=__prefix__]').select2CardsPreview();
+                django.jQuery('.admin-autocomplete[data-field-name=card]').not('[name*=__prefix__]').select2Preview();
+                django.jQuery('.admin-autocomplete[data-model-name=templateincombo][data-field-name=template]').not('[name*=__prefix__]').select2Preview('template');
 
                 django.jQuery('.related-widget-wrapper[data-model-ref=featureattribute] .admin-autocomplete[data-model-name=featureneededincombo]').not('[name*=__prefix__]').djangoAdminFeatureRelatedSelect2();
             });
 
             document.addEventListener('formset:added', (event) => {
-                django.jQuery(event.target).find('.admin-autocomplete[data-field-name=card]').select2CardsPreview();
+                django.jQuery(event.target).find('.admin-autocomplete[data-field-name=card]').select2Preview();
+                django.jQuery(event.target).find('.admin-autocomplete[data-model-name=templateincombo][data-field-name=template]').select2Preview('template');
 
                 django.jQuery(event.target).find('.related-widget-wrapper[data-model-ref=featureattribute] .admin-autocomplete[data-model-name=featureneededincombo]').djangoAdminFeatureRelatedSelect2();
             });

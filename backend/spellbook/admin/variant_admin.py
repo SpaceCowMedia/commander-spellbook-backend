@@ -170,21 +170,21 @@ class VariantAdmin(SpellbookModelAdmin):
         ]
         format_for_each = '{}<br>'
         html = f'<a href="{{}}">{format_for_each * len(features)}</a>'
-        return format_html(html, reverse('admin:spellbook_feature_changelist') + '?' + urlencode({'produced_by_variants__id': str(obj.pk)}), *features)
+        return format_html(html, reverse('admin:spellbook_feature_changelist') + '?' + urlencode({'produced_by_variants__pk': str(obj.pk)}), *features)
 
     @admin.display(description='of')
     def of_link(self, obj):
         combos = list(obj.of.all())
         format_for_each = '{}<br>'
         html = f'<a href="{{}}">{format_for_each * len(combos)}</a>'
-        return format_html(html, reverse('admin:spellbook_combo_changelist') + '?' + urlencode({'variants__id': str(obj.pk)}), *combos)
+        return format_html(html, reverse('admin:spellbook_combo_changelist') + '?' + urlencode({'variants__pk': str(obj.pk)}), *combos)
 
     @admin.display(description='includes')
     def includes_link(self, obj):
         combos = list(obj.includes.all())
         format_for_each = '{}<br>'
         html = f'<a href="{{}}">{format_for_each * len(combos)}</a>'
-        return format_html(html, reverse('admin:spellbook_combo_changelist') + '?' + urlencode({'included_in_variants__id': str(obj.pk)}), *combos)
+        return format_html(html, reverse('admin:spellbook_combo_changelist') + '?' + urlencode({'included_in_variants__pk': str(obj.pk)}), *combos)
 
     def get_inlines(self, request, obj: Variant | None = None):
         inlines: list = []
@@ -268,10 +268,10 @@ class VariantAdmin(SpellbookModelAdmin):
 
     def lookup_allowed(self, lookup: str, value: str, request) -> bool:
         if lookup in (
-            'generated_by__id',
-            'uses__id',
-            'of__id',
-            'includes__id',
+            'generated_by__pk',
+            'uses__pk',
+            'of__pk',
+            'includes__pk',
         ):
             return True
         return super().lookup_allowed(lookup, value, request)  # type: ignore  # deprecated typing

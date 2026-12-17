@@ -33,7 +33,7 @@
                 <tr class="form-row">
                     <td class="field-combo">
                         <p>
-                            <a href="{% url 'admin:spellbook_combo_change' item.id %}">{{ item }}</a>
+                            <a href="{% url 'admin:spellbook_combo_change' item.pk %}">{{ item }}</a>
                         </p>
                     </td>
                 </tr>
@@ -43,7 +43,7 @@
                 <tr class="form-row">
                     <td class="field-combo">
                         <p>
-                            <a href="{% url 'admin:spellbook_combo_changelist' %}?requires__id={{ original.id }}">View all {{ combo_count }} combos where {{ original.name }} is required...</a>
+                            <a href="{% url 'admin:spellbook_combo_changelist' %}?requires__pk={{ original.pk }}">View all {{ combo_count }} combos where {{ original.name }} is required...</a>
                         </p>
                     </td>
                 </tr>

@@ -264,9 +264,9 @@ class FeatureAdminTests(SpellbookTestCaseWithSeeding):
             FeatureOfCard.objects.create(card=card, feature=feature, zone_locations=ZoneLocation.BATTLEFIELD)
 
         response = self.client.get(f'/admin/spellbook/feature/{feature.id}/change/')
-        self.assertContains(response, f'<a href="/admin/spellbook/card/?features__id={feature.id}">View all 2 cards that produce Linked Feature...</a>', html=True)
+        self.assertContains(response, f'<a href="/admin/spellbook/card/?features__pk={feature.id}">View all 2 cards that produce Linked Feature...</a>', html=True)
 
-        response = self.client.get(f'/admin/spellbook/card/?features__id={feature.id}')
+        response = self.client.get(f'/admin/spellbook/card/?features__pk={feature.id}')
         self.assertEqual(response.status_code, 200)
         self.assertEqual({card.name for card in response.context['cl'].result_list}, {card.name for card in producers})
 
@@ -284,7 +284,7 @@ class FeatureAdminTests(SpellbookTestCaseWithSeeding):
         feature = Feature.objects.create(name='Unproduced Feature')
 
         response = self.client.get(f'/admin/spellbook/feature/{feature.id}/change/')
-        self.assertNotContains(response, '/admin/spellbook/card/?features__id=')
+        self.assertNotContains(response, '/admin/spellbook/card/?features__pk=')
 
     def test_rename_from_admin_updates_references(self):
         self.client.force_login(self.admin)

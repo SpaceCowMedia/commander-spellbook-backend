@@ -58,7 +58,7 @@ def set_rejected(modeladmin, request, queryset):
     if ids:
         notify_task.enqueue(
             event=EventNotification.variant_suggestion_rejected,
-            identifiers=[str(id) for id in ids],
+            identifiers=[str(pk) for pk in ids],
         )
 
 
@@ -132,17 +132,17 @@ class VariantSuggestionAdmin(SpellbookModelAdmin):
             form.instance.suggested_by = request.user
         super().save_model(request, obj, form, change)
 
-    def accept_as_update(self, request: HttpRequest, id: int, combo_id: int):
-        suggestion_url = reverse('admin:spellbook_variantsuggestion_change', args=[id])
+    def accept_as_update(self, request: HttpRequest, pk: int, combo_pk: int):
+        suggestion_url = reverse('admin:spellbook_variantsuggestion_change', args=[pk])
         messages.warning(request, mark_safe(
-            f'You should edit the combo below so that it will also generate <a href="{suggestion_url}" target="_blank">the suggested variant #{id}</a>'
+            f'You should edit the combo below so that it will also generate <a href="{suggestion_url}" target="_blank">the suggested variant #{pk}</a>'
         ))
-        return redirect('admin:spellbook_combo_change', combo_id)
+        return redirect('admin:spellbook_combo_change', combo_pk)
 
     def get_urls(self):
         return [
             path(
-                'accept-as-update/<int:id>/<int:combo_id>',
+                'accept-as-update/<int:pk>/<int:combo_pk>',
                 self.admin_site.admin_view(view=self.accept_as_update, cacheable=False),
                 name='spellbook_variantsuggestion_accept_as_update',
             ),

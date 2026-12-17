@@ -10,7 +10,7 @@ class LogEntryAdmin(LocalDatetimeAdminMixin, admin.ModelAdmin):
     readonly_fields = ['action_time']
     list_filter = ['content_type', 'action_flag']
     search_fields = ['object_repr', 'change_message', 'user__username']
-    list_display = ['action_time', 'user', 'content_type', 'object_link', 'action_flag']
+    list_display = ['action_time', 'id', 'user', 'content_type', 'object_link', 'action_flag']
     fields = [field.name for field in LogEntry._meta.get_fields()]
 
     def has_add_permission(self, request) -> bool:

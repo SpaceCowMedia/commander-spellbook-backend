@@ -116,11 +116,11 @@ class CardAdmin(SpellbookModelAdmin):
 
     def lookup_allowed(self, lookup: str, value: str, request) -> bool:
         if lookup in (
-            'replaces__id',
+            'replaces__pk',
         ):
             return False
         if lookup in (
-            'features__id',
+            'features__pk',
         ):
             return True
         return super().lookup_allowed(lookup, value, request)  # type: ignore  # deprecated typing

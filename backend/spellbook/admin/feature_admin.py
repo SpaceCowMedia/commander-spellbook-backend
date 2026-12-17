@@ -120,7 +120,7 @@ class FeatureAdmin(MergeableModelAdmin):
 
     def lookup_allowed(self, lookup: str, value: str, request) -> bool:
         if lookup in (
-            'produced_by_variants__id',
+            'produced_by_variants__pk',
         ):
             return True
         return super().lookup_allowed(lookup, value, request)  # type: ignore  # deprecated typing

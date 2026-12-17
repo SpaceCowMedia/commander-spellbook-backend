@@ -1,4 +1,6 @@
 from datetime import timedelta
+from django.apps import apps
+from django.contrib import admin
 from django.contrib.admin.models import ADDITION, LogEntry
 from django.contrib.auth.models import User
 from django.test import TestCase
@@ -6,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django_tasks.backends.database.models import DBTaskResult
 from django_tasks.base import TaskResultStatus
+from spellbook.models import Card
 
 
 def rendered_for_localization(value) -> str:
@@ -119,3 +122,36 @@ class TaskResultChangeViewTests(TestCase):
         content = self.change_view(task_result(status=TaskResultStatus.RUNNING, metadata={'progress': '81/100', 'log': 'Processing 194257 variants...'}))
         self.assertIn('id="progress-bar"></div>', content)
         self.assertIn('<pre style="white-space: pre-wrap;">Processing 194257 variants...</pre>', content)
+
+
+class ChangelistColumnsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(username='admin', password='admin', email='admin@example.com')
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+
+    def changelists(self):
+        for model in apps.get_models():
+            if not admin.site.is_registered(model) or type(admin.site.get_model_admin(model)).__module__.split('.')[0] not in ('backend', 'spellbook', 'website'):
+                continue
+            response = self.client.get(reverse(f'admin:{model._meta.app_label}_{model._meta.model_name}_changelist'))
+            self.assertEqual(response.status_code, 200, model._meta.label)
+            changelist = response.context['cl']
+            yield model, changelist, [column for column in changelist.list_display if column != 'action_checkbox']
+
+    def test_every_changelist_shows_the_id_as_its_second_column(self):
+        for model, _, columns in self.changelists():
+            with self.subTest(model=model._meta.label):
+                self.assertEqual(columns[1], 'number' if model is Card else model._meta.pk.name)
+
+    def test_every_changelist_column_is_sortable(self):
+        for model, changelist, columns in self.changelists():
+            for column in columns:
+                with self.subTest(model=model._meta.label, column=column):
+                    self.assertIsNotNone(changelist.get_ordering_field(column))
+                    response = self.client.get(reverse(f'admin:{model._meta.app_label}_{model._meta.model_name}_changelist'), query_params={'o': str(changelist.list_display.index(column))})  # type: ignore
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn(changelist.list_display.index(column), response.context['cl'].get_ordering_field_columns())

@@ -30,9 +30,9 @@ class TaskResultAdmin(LocalDatetimeAdminMixin, DBTaskResultAdmin):
     list_filter = ('status', TaskNameFilter)  # type: ignore[assignment]
     list_display = (  # type: ignore[assignment]
         'task_name',
+        'id',
         'status',
         'progress',
-        'id',
         'enqueued_at',
         'started_at',
         'finished_at',
@@ -40,6 +40,11 @@ class TaskResultAdmin(LocalDatetimeAdminMixin, DBTaskResultAdmin):
         'queue_name',
     )
 
+    @admin.display(description='task name', ordering='task_path')
+    def task_name(self, obj: DBTaskResult) -> str:
+        return obj.task_name
+
+    @admin.display(ordering='metadata__progress')
     def progress(self, obj: DBTaskResult) -> str:
         if not obj.metadata.get('progress'):
             return self.get_empty_value_display()

@@ -200,7 +200,7 @@
             };
         }
     </script>
-    {% if original.id is None %}
+    {% if original.pk is None %}
     <script>
         django.jQuery(function() {
             django.jQuery('#id_name').autocomplete('search');
@@ -237,7 +237,7 @@
                     <tr class="form-row">
                         <td class="field-combo">
                             <p>
-                                <a href="{% url 'admin:spellbook_combo_change' item.id %}">{{ item }}</a>
+                                <a href="{% url 'admin:spellbook_combo_change' item.pk %}">{{ item }}</a>
                             </p>
                         </td>
                     </tr>
@@ -247,7 +247,7 @@
                     <tr class="form-row">
                         <td class="field-combo">
                             <p>
-                                <a href="{% url 'admin:spellbook_combo_changelist' %}?uses__id={{ original.id }}">View all {{ combo_count }} combos where {{ original.name }} is used...</a>
+                                <a href="{% url 'admin:spellbook_combo_changelist' %}?uses__pk={{ original.pk }}">View all {{ combo_count }} combos where {{ original.name }} is used...</a>
                             </p>
                         </td>
                     </tr>
@@ -266,7 +266,7 @@
                     <tr class="form-row">
                         <td class="field-variant">
                             <p>
-                                <a href="{% url 'admin:spellbook_variant_change' item.id %}">{{ item }}</a>
+                                <a href="{% url 'admin:spellbook_variant_change' item.pk %}">{{ item }}</a>
                             </p>
                         </td>
                     </tr>
@@ -276,7 +276,7 @@
                     <tr class="form-row">
                         <td class="field-variant">
                             <p>
-                                <a href="{% url 'admin:spellbook_variant_changelist' %}?uses__id={{ original.id }}">View all {{ variant_count }} variants where {{ original.name }} is used...</a>
+                                <a href="{% url 'admin:spellbook_variant_changelist' %}?uses__pk={{ original.pk }}">View all {{ variant_count }} variants where {{ original.name }} is used...</a>
                             </p>
                         </td>
                     </tr>

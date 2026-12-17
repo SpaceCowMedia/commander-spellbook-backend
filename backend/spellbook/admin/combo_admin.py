@@ -537,12 +537,12 @@ class ComboAdmin(ReferencesAutocompleteMixin, SpellbookModelAdmin):
 
     def lookup_allowed(self, lookup: str, value: str, request) -> bool:
         if lookup in (
-            'variants__id',
-            'included_in_variants__id',
-            'uses__id',
-            'requires__id',
-            'produces__id',
-            'needs__id',
+            'variants__pk',
+            'included_in_variants__pk',
+            'uses__pk',
+            'requires__pk',
+            'produces__pk',
+            'needs__pk',
         ):
             return True
         return super().lookup_allowed(lookup, value, request)  # type: ignore  # deprecated typing
@@ -706,8 +706,8 @@ class ComboAdmin(ReferencesAutocompleteMixin, SpellbookModelAdmin):
     @action(description='Generate variants for this combo', description_plural='Generate variants for selected combos', location=[ActionLocation.CHANGE_FORM, ActionLocation.CHANGE_LIST])  # type: ignore[call-overload]
     def generate_variants(self, request: HttpRequest, queryset: QuerySet[Combo]) -> HttpResponse | None:
         statuses = dict(queryset.order_by('pk').values_list('pk', 'status'))
-        generators = [id for id, status in statuses.items() if status == Combo.Status.GENERATOR]
-        skipped = [id for id, status in statuses.items() if status != Combo.Status.GENERATOR]
+        generators = [pk for pk, status in statuses.items() if status == Combo.Status.GENERATOR]
+        skipped = [pk for pk, status in statuses.items() if status != Combo.Status.GENERATOR]
         if skipped:
             level = messages.WARNING if generators else messages.ERROR
             messages.add_message(request, level, f'Skipped {describe_combos(skipped)}: only generator combos generate variants.')

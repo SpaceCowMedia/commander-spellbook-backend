@@ -33,7 +33,7 @@ def set_rejected(modeladmin, request, queryset):
     if ids:
         notify_task.enqueue(
             event=EventNotification.variant_update_suggestion_rejected,
-            identifiers=[str(id) for id in ids],
+            identifiers=[str(pk) for pk in ids],
         )
 
 
@@ -44,7 +44,7 @@ def set_accepted(modeladmin, request, queryset):
     if ids:
         notify_task.enqueue(
             event=EventNotification.variant_update_suggestion_accepted,
-            identifiers=[str(id) for id in ids],
+            identifiers=[str(pk) for pk in ids],
         )
 
 
@@ -72,7 +72,7 @@ class VariantUpdateSuggestionAdmin(SpellbookModelAdmin):
     ]
     inlines = [VariantInVariantUpdateSuggestionAdmin]
     list_filter = ['status', 'kind']
-    list_display = ['__str__', 'kind', 'status', 'updated', 'suggested_by']
+    list_display = ['suggestion', 'id', 'kind', 'status', 'updated', 'suggested_by']
     actions = [set_accepted, set_rejected]
     search_fields = [
         '=pk',
@@ -82,6 +82,10 @@ class VariantUpdateSuggestionAdmin(SpellbookModelAdmin):
         'notes',
         'comment',
     ]
+
+    @admin.display(description='variant update suggestion', ordering='pk')
+    def suggestion(self, obj: VariantUpdateSuggestion) -> str:
+        return str(obj)
 
     def get_readonly_fields(self, request: Any, obj: Any | None = ...) -> list[str] | tuple[Any, ...]:
         return list(super().get_readonly_fields(request, obj)) + (

@@ -8,7 +8,7 @@ from textwrap import dedent
 class TestFindMyCombos(SpellbookClientTest):
     def find_my_combos_assertions(self, result: PaginatedFindMyCombosResponseList):
         self.assertIsNotNone(result)
-        self.assertEqual(result.results.identity, 'GWUB')
+        self.assertEqual(result.results.identity, 'WUBRG')
         # the deck holds no card the template matches, and a template is no longer assumed to be in a
         # deck just because a query defines it, so every variant requiring one is an ingredient short
         self.assertSetEqual({

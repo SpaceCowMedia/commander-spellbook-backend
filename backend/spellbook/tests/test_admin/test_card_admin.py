@@ -100,6 +100,60 @@ class CardAdminTests(SpellbookTestCaseWithSeeding):
         self.assertIn(f'Curated A Card To Curate as card number {first.number}, B Card To Curate as card number {second.number}.', messages)
         self.assertIn(f'Already curated: {curated.name} as card number {curated.number}.', messages)
 
+    def card_form_data(self, page: str, **feature_row: object) -> dict[str, object]:
+        response = self.client.get(page)
+        form = response.context['adminform'].form
+        formset = response.context['inline_admin_formsets'][0].formset
+        row = formset.empty_form
+        data = {field.html_name: field.value() for field in form} | {
+            f'{formset.prefix}-{name}': value for name, value in formset.management_form.initial.items()
+        }
+        if feature_row:
+            data |= {field.html_name.replace('__prefix__', '0'): field.value() for field in row}
+            data |= {f'{formset.prefix}-0-{name}': value for name, value in feature_row.items()}
+            data[f'{formset.prefix}-TOTAL_FORMS'] = 1
+        return {name: value for name, value in data.items() if value is not None}
+
+    def test_adding_a_feature_curates_the_card(self):
+        self.client.force_login(self.admin)
+        uncurated = Card.objects.create(name='Card To Curate', type_line='Instant')
+        for name, page in (
+            (uncurated.name, reverse('admin:spellbook_card_change', args=[uncurated.pk])),
+            ('New Card', reverse('admin:spellbook_card_add')),
+        ):
+            with self.subTest(page=page):
+                last = Card.objects.filter(number__isnull=False).order_by('-number').first()
+                assert last is not None and last.number is not None
+                data = self.card_form_data(page, feature=self.f1_id, zone_locations=['H']) | {'name': name}
+                response = self.client.post(page, data, follow=True)
+                self.assertRedirects(response, reverse('admin:spellbook_card_changelist'))
+                card = Card.objects.get(name=name)
+                self.assertEqual(card.number, last.number + 1)
+                self.assertEqual([feature.feature_id for feature in card.featureofcard_set.all()], [self.f1_id])
+                self.assertIn(f'Curated {name} as card number {card.number}.', [str(m) for m in response.context['messages']])
+
+    def test_saving_without_adding_a_feature_does_not_curate_the_card(self):
+        self.client.force_login(self.admin)
+        uncurated = Card.objects.create(name='Uncurated Card', type_line='Instant')
+        page = reverse('admin:spellbook_card_change', args=[uncurated.pk])
+        for feature_row in ({}, {'feature': self.f1_id, 'zone_locations': ['H'], 'DELETE': 'on'}):
+            with self.subTest(feature_row=feature_row):
+                response = self.client.post(page, self.card_form_data(page, **feature_row))
+                self.assertRedirects(response, reverse('admin:spellbook_card_changelist'), fetch_redirect_response=False)
+                uncurated.refresh_from_db()
+                self.assertIsNone(uncurated.number)
+
+    def test_adding_a_feature_keeps_the_number_of_a_curated_card(self):
+        self.client.force_login(self.admin)
+        curated = Card.objects.get(number=self.c8_id)
+        self.assertFalse(curated.featureofcard_set.exists())
+        page = reverse('admin:spellbook_card_change', args=[curated.pk])
+        response = self.client.post(page, self.card_form_data(page, feature=self.f1_id, zone_locations=['H']))
+        self.assertRedirects(response, reverse('admin:spellbook_card_changelist'), fetch_redirect_response=False)
+        curated.refresh_from_db()
+        self.assertEqual(curated.number, self.c8_id)
+        self.assertEqual(curated.featureofcard_set.count(), 1)
+
     def test_change_view_links_to_the_variants_using_the_card(self):
         self.client.force_login(self.admin)
         self.generate_variants()

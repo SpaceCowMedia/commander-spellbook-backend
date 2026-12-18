@@ -159,6 +159,14 @@ class CardAdmin(SpellbookModelAdmin):
         if already_curated:
             messages.warning(request, f'Already curated: {join_for_message(f"{card.name} as card number {card.number}" for card in already_curated)}.')
 
+    def save_formset(self, request: HttpRequest, form, formset, change: bool):
+        card: Card = form.instance
+        # a feature references its card by number, which an uncurated card lacks
+        if card.number is None and any(row.has_changed() and row not in formset.deleted_forms for row in formset.forms):
+            card.ensure_number()
+            messages.success(request, f'Curated {card.name} as card number {card.number}.')
+        super().save_formset(request, form, formset, change)
+
     def has_delete_permission(self, request, obj=None):
         if obj is None:
             return False

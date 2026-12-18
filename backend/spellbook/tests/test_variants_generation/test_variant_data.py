@@ -105,5 +105,5 @@ class VariantDataTests(SpellbookTestCaseWithSeeding):
             self.assertEqual(instance.id, id)
 
     def test_number_of_queries(self):
-        with self.assertNumQueries(22):
+        with self.assertNumQueries(24):
             Data()

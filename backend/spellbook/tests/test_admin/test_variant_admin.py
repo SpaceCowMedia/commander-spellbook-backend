@@ -1,11 +1,14 @@
 from datetime import timedelta
 from unittest.mock import patch
+from django.contrib.admin import site
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.db import router, transaction
+from django.forms.models import model_to_dict
+from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
 from spellbook.admin import variant_admin
-from spellbook.models import Variant, variant_counts
+from spellbook.models import Card, CardInVariant, Variant, variant_counts
 from ..testing import SpellbookTestCaseWithSeeding
 
 
@@ -28,6 +31,27 @@ class VariantAdminTests(SpellbookTestCaseWithSeeding):
         content = response.content.decode()
         for value in (variant.created, variant.updated):
             self.assertIn(f'data-iso="{value.isoformat()}"', content)
+
+    def test_must_be_commander_is_read_only(self):
+        self.generate_variants()
+        variant = Variant.objects.get(cardinvariant__must_be_commander=True)
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse('admin:spellbook_variant_change', args=[variant.pk]))
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('class="field-must_be_commander"', content)
+        self.assertNotIn('name="cardinvariant_set-0-must_be_commander"', content)
+
+    def test_a_stale_commander_flag_does_not_break_the_card_form(self):
+        self.generate_variants()
+        card_in_variant = CardInVariant.objects.get(must_be_commander=True)
+        Card.objects.filter(number=card_in_variant.card_id).update(legal_commander=False)
+        request = RequestFactory().get('/')
+        request.user = self.admin
+        form_class = variant_admin.CardInVariantAdminInline(Variant, site).get_formset(request, card_in_variant.variant).form
+        data = model_to_dict(card_in_variant, fields=form_class.base_fields) | {'zone_locations': list(card_in_variant.zone_locations)}
+        form = form_class(data=data, instance=card_in_variant)
+        self.assertTrue(form.is_valid(), form.errors)
 
     def test_changelist_sorts_by_creation_date(self):
         self.generate_variants()

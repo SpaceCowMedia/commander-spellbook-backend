@@ -1,5 +1,6 @@
 from functools import cached_property
 from django.db import models, router, transaction
+from django.db.models import Q
 from django.dispatch import receiver
 from django.db.models.signals import post_save
 from django.core.validators import MinValueValidator
@@ -19,6 +20,18 @@ from .explanation import Explanation
 
 
 IMAGE_URI_HELP_TEXT = 'The image format, and with it the file extension, may vary'
+COMMANDER_NAMES = (
+    'Asmoranomardicadaistinaculdacar',
+    'Enolc, Perfect Clone',
+    'Grist, the Hunger Tide',
+    'The Eternity Elevator',
+    'The Faction Dragon',
+    'The Goblin Sparring Grounds',
+    'The Grand Calcutron',
+    'The Magical City, New',
+    'The Mystery Raceway',
+    'The Waffle Restaurant',
+)
 
 
 class LayoutRotation(models.TextChoices):
@@ -107,6 +120,18 @@ class Card(NamedModel, Playable, PreSaveModelMixin, ScryfallLinkMixin):
     tutor = models.BooleanField(default=False, verbose_name='tutor card')
     mass_land_denial = models.BooleanField(default=False, help_text='Whether this card can inhibit or destroy numerous lands', verbose_name='mass land denial card')
     extra_turn = models.BooleanField(default=False, verbose_name='extra turn card')
+    is_commander = models.GeneratedField(
+        db_persist=True,
+        expression=Q(name__in=COMMANDER_NAMES) | Q(  # type: ignore[arg-type]
+            Q(type_line__regex=r'^[^/]*Legendary[^/]*(Creature|Background)') | Q(Q(type_line__regex=r'^[^/]*Legendary[^/]*(Vehicle|Spacecraft)'), ~Q(power='')) | Q(oracle_text__contains='can be your commander'),
+            ~Q(Q(layout='meld'), ~Q(oracle_text__iregex='meld')),
+            legal_commander=True,
+        ),
+        output_field=models.BooleanField(
+            help_text="Whether the card can start the game in the command zone, judged by its front face the way Scryfall's is:commander does: the type line before its first slash, which only the face separator holds. A meld result is never a card of a deck.",
+            verbose_name='commander card',
+        ),
+    )
     game_changer = models.BooleanField(default=False, help_text='Whether this card is in the official Game Changer card list', verbose_name='game changer card')
     image_uri_front_png = models.URLField(blank=True, null=True, help_text=IMAGE_URI_HELP_TEXT, verbose_name='image URI of the front of the card in full size, not for hotlinking')
     image_uri_front_large = models.URLField(blank=True, null=True, help_text=IMAGE_URI_HELP_TEXT, verbose_name='image URI of the front of the card in large size')
@@ -153,6 +178,7 @@ class Card(NamedModel, Playable, PreSaveModelMixin, ScryfallLinkMixin):
             models.Index(fields=['power_value']),
             models.Index(fields=['toughness_value']),
             models.Index(fields=['loyalty_value']),
+            models.Index(fields=['-variant_count', 'id'], condition=Q(is_commander=True), name='card_commanders_idx'),
         ]
 
     def __str__(self):
@@ -196,44 +222,11 @@ class Card(NamedModel, Playable, PreSaveModelMixin, ScryfallLinkMixin):
             Card.objects.using(database).filter(pk=self.pk).update(number=self.number)
 
     @cached_property
-    def card_types(self):
+    def card_types(self) -> list[list[str]]:
         return [face_type_line.replace('Time Lord', 'TimeLord').split() for face_type_line in self.type_line.split(' // ')]
 
     def is_of_type(self, card_type: CardType) -> bool:
         return card_type.value in self.type_line
-
-    @cached_property
-    def is_commander(self) -> bool:
-        if self.name in (
-                'Asmoranomardicadaistinaculdacar',
-                'Grist, the Hunger Tide',
-                'The Grand Calcutron',
-                'The Eternity Elevator',
-                'Enolc, Perfect Clone',
-                'The Faction Dragon',
-                'The Magical City, New',
-                'The Waffle Restaurant',
-                'The Mystery Raceway',
-                'The Goblin Sparring Grounds',
-        ):
-            return True
-        if not self.mana_value:
-            return False
-        if not self.legal_commander:
-            return False
-        for face_type_line in self.card_types:
-            face_types = set(face_type_line)
-            if face_types.issuperset({CardType.LEGENDARY, CardType.CREATURE}):
-                return True
-            if face_types.issuperset({CardType.LEGENDARY, 'Spacecraft'}):
-                return True
-            if face_types.issuperset({CardType.LEGENDARY, 'Vehicle'}):
-                return True
-            if 'Background' in face_types:
-                return True
-        if 'can be your commander' in self.oracle_text:
-            return True
-        return False
 
 
 @receiver(post_save, sender=Card, dispatch_uid='update_variant_fields')
@@ -252,7 +245,7 @@ def update_combo_fields(sender, instance: Card, created, raw, **kwargs):
     update_combo_names(uses=instance)
 
 
-class WithUsedFace(models.Model):
+class UsesCard(models.Model):
     '''Mixin for models pointing to a Card, that allows to specify which face of a multi-faced card is used.'''
     card = models.ForeignKey(to=Card, to_field='number', on_delete=models.CASCADE, limit_choices_to={'number__isnull': False})
     card_id: int
@@ -282,8 +275,21 @@ class WithUsedFace(models.Model):
         if self.used_face > card.faces:
             raise ValidationError({'used_face': f'The used face must be a number between 1 and {card.faces}.'})
 
+    def clean_fields(self, exclude=None):
+        '''An ingredient whose must be commander an editor checks has to be a card able to be one. The
+        check lives here because it is skipped where the flag cannot be edited, such as in variants.'''
+        super().clean_fields(exclude=exclude)
+        if exclude and 'must_be_commander' in exclude or not getattr(self, 'must_be_commander', False):
+            return
+        try:
+            card = self.card
+        except ObjectDoesNotExist:
+            return
+        if card is not None and not card.is_commander:
+            raise ValidationError({'must_be_commander': f'{card.name} cannot be a commander.'})
 
-class FeatureOfCard(Ingredient, Explanation, WithUsedFace):
+
+class FeatureOfCard(Ingredient, Explanation, UsesCard):
     '''A card producing a feature on its own: its texts reach a variant the way the texts of a combo do,
     and its attributes hold what else it provides to the combos needing the feature.'''
     id: int

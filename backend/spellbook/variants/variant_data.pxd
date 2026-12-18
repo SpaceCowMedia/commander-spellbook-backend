@@ -54,3 +54,5 @@ cdef class Data:
     cdef public dict variant_to_produces
     cdef public dict variant_produces_feature_dict
     cdef public frozenset utility_features_ids
+    cdef public dict template_to_matched_card_pks
+    cdef public object commanders

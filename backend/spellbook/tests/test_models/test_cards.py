@@ -195,62 +195,107 @@ class IsCommanderTests(TestCase):
     def test_special_named_cards_are_always_commanders(self):
         for name in (
             'Asmoranomardicadaistinaculdacar',
-            'Grist, the Hunger Tide',
-            'The Grand Calcutron',
-            'The Eternity Elevator',
             'Enolc, Perfect Clone',
+            'Grist, the Hunger Tide',
+            'The Eternity Elevator',
             'The Faction Dragon',
-            'The Magical City, New',
-            'The Waffle Restaurant',
-            'The Mystery Raceway',
             'The Goblin Sparring Grounds',
+            'The Grand Calcutron',
+            'The Magical City, New',
+            'The Mystery Raceway',
+            'The Waffle Restaurant',
         ):
-            c = Card(name=name, mana_value=0, legal_commander=False, type_line='Instant', oracle_text='')
+            c = Card.objects.create(name=name, mana_value=0, legal_commander=False, type_line='Instant', oracle_text='')
             self.assertTrue(c.is_commander)
 
-    def test_card_without_mana_value_is_not_a_commander(self):
-        c = Card(name='Random Card', mana_value=0, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
-        self.assertFalse(c.is_commander)
+    def test_card_without_mana_value_is_a_commander(self):
+        c = Card.objects.create(name='Random Card', mana_value=0, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
+        self.assertTrue(c.is_commander)
 
     def test_card_not_legal_in_commander_is_not_a_commander(self):
-        c = Card(name='Random Card', mana_value=3, legal_commander=False, type_line='Legendary Creature - Human', oracle_text='')
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=False, type_line='Legendary Creature - Human', oracle_text='')
         self.assertFalse(c.is_commander)
 
     def test_legendary_creature_is_a_commander(self):
-        c = Card(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
         self.assertTrue(c.is_commander)
 
     def test_legendary_non_creature_is_not_a_commander(self):
-        c = Card(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Sorcery', oracle_text='')
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Sorcery', oracle_text='')
         self.assertFalse(c.is_commander)
 
     def test_legendary_spacecraft_is_a_commander(self):
-        c = Card(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Spacecraft', oracle_text='')
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Spacecraft', oracle_text='', power='3')
         self.assertTrue(c.is_commander)
 
     def test_legendary_vehicle_is_a_commander(self):
-        c = Card(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Vehicle', oracle_text='')
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Vehicle', oracle_text='', power='3')
         self.assertTrue(c.is_commander)
 
+    def test_legendary_spacecraft_without_power_is_not_a_commander(self):
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Artifact - Spacecraft', oracle_text='')
+        self.assertFalse(c.is_commander)
+
     def test_non_legendary_vehicle_is_not_a_commander(self):
-        c = Card(name='Random Card', mana_value=3, legal_commander=True, type_line='Vehicle', oracle_text='')
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Vehicle', oracle_text='')
         self.assertFalse(c.is_commander)
 
     def test_background_is_a_commander(self):
-        c = Card(name='Random Card', mana_value=3, legal_commander=True, type_line='Background', oracle_text='')
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Enchantment - Background', oracle_text='')
         self.assertTrue(c.is_commander)
 
-    def test_second_face_legendary_creature_is_a_commander(self):
-        c = Card(name='Random Card', mana_value=3, legal_commander=True, type_line='Instant // Legendary Creature - Human', oracle_text='')
+    def test_second_face_legendary_creature_is_not_a_commander(self):
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Enchantment // Legendary Creature - Human', oracle_text='')
+        self.assertFalse(c.is_commander)
+
+    def test_first_face_legendary_creature_is_a_commander(self):
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human // Sorcery - Adventure', oracle_text='')
         self.assertTrue(c.is_commander)
+
+    def test_meld_result_is_not_a_commander(self):
+        c = Card.objects.create(name='Random Card', mana_value=0, legal_commander=True, layout='meld', type_line='Legendary Creature - Eldrazi Angel', oracle_text='Flying')
+        self.assertFalse(c.is_commander)
+
+    def test_meld_part_is_a_commander(self):
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, layout='meld', type_line='Legendary Creature - Angel Horror', oracle_text='(Melds with Another Card.)')
+        self.assertTrue(c.is_commander)
+
+    def test_legendary_planeswalker_is_not_a_commander(self):
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Legendary Planeswalker - Random', oracle_text='+1: Draw a card.')
+        self.assertFalse(c.is_commander)
 
     def test_oracle_text_granting_commander_status_is_a_commander(self):
-        c = Card(name='Random Card', mana_value=3, legal_commander=True, type_line='Creature - Human', oracle_text='This creature can be your commander.')
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Creature - Human', oracle_text='This creature can be your commander.')
         self.assertTrue(c.is_commander)
 
     def test_plain_creature_is_not_a_commander(self):
-        c = Card(name='Random Card', mana_value=3, legal_commander=True, type_line='Creature - Human', oracle_text='')
+        c = Card.objects.create(name='Random Card', mana_value=3, legal_commander=True, type_line='Creature - Human', oracle_text='')
         self.assertFalse(c.is_commander)
+
+    def test_the_front_face_decides_across_types_and_layouts(self):
+        cards = [
+            Card.objects.create(name=name, type_line=type_line, oracle_text=oracle_text, layout=layout, power=power, legal_commander=legal)
+            for name, type_line, oracle_text, layout, power, legal in (
+                ('Artifact Legend', 'Legendary Artifact Creature — Golem', '', 'normal', '1', True),
+                ('Back Face Legend', 'Creature — Human // Legendary Creature — Spirit', '', 'transform', '1', True),
+                ('Background', 'Legendary Enchantment — Background', '', 'normal', '', True),
+                ('Enchantment Legend', 'Legendary Enchantment Creature — God', '', 'normal', '1', True),
+                ('Front Face Legend', 'Legendary Creature — Human // Legendary Planeswalker — Jace', '', 'transform', '1', True),
+                ('Grist, the Hunger Tide', 'Legendary Planeswalker — Grist', '', 'normal', '', True),
+                ('Illegal Legend', 'Legendary Creature — Human', '', 'normal', '1', False),
+                ('Legend', 'Legendary Creature — Human', '', 'normal', '1', True),
+                ('Meld Part', 'Legendary Creature — Angel', '(Melds with Another Card.)', 'meld', '1', True),
+                ('Meld Result', 'Legendary Creature — Eldrazi', '', 'meld', '9', True),
+                ('Plain Creature', 'Creature — Human', '', 'normal', '1', True),
+                ('Plain Walker', 'Legendary Planeswalker — Ajani', '+1: Draw a card.', 'normal', '', True),
+                ('Snow Legend', 'Legendary Snow Creature — Yeti', '', 'normal', '1', True),
+                ('Spacecraft', 'Legendary Artifact — Spacecraft', '', 'normal', '', True),
+                ('The Eternity Elevator', 'Artifact', '', 'normal', '', False),
+                ('Vehicle', 'Legendary Artifact — Vehicle', '', 'normal', '3', True),
+                ('Walker Commander', 'Legendary Planeswalker — Teferi', 'Walker Commander can be your commander.', 'normal', '', True),
+            )
+        ]
+        self.assertEqual({card.name for card in cards if card.is_commander}, {'Artifact Legend', 'Background', 'Enchantment Legend', 'Front Face Legend', 'Grist, the Hunger Tide', 'Legend', 'Meld Part', 'Snow Legend', 'The Eternity Elevator', 'Vehicle', 'Walker Commander'})
 
 
 class KeywordsFieldTests(TestCase):

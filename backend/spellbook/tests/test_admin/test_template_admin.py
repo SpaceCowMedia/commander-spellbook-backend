@@ -39,8 +39,8 @@ class TemplateAdminTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(Template.objects.count(), template_count)
 
     def test_a_query_naming_only_a_card_outside_commander_is_saved(self):
-        # the seeded planeswalker is the one card no commander deck may play, and the check ignores that
-        response = self.client.post(reverse('admin:spellbook_template_add'), data=self.template_payload(scryfall_query='t:planeswalker'))
+        # the seeded artifact is the one card no commander deck may play, and the check ignores that
+        response = self.client.post(reverse('admin:spellbook_template_add'), data=self.template_payload(scryfall_query='t:artifact'))
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Template.objects.latest('created').matches.count(), 0)
 
@@ -131,8 +131,8 @@ class TemplateAdminTests(SpellbookTestCaseWithSeeding):
         self.assertGreater(len({card.variant_count for card in expected}), 1)
         self.assertEqual([result['text'] for result in response.json()['results']], [card.name for card in expected[:20]])
         self.assertEqual(response.json()['pagination']['count'], len(expected))
-        # the seeded planeswalker is the one card no commander deck may play, which a saved template leaves out
-        response = self.autocomplete_query('t:planeswalker')
+        # the seeded artifact is the one card no commander deck may play, which a saved template leaves out
+        response = self.autocomplete_query('t:artifact')
         self.assertEqual(response.json(), {'results': [], 'pagination': {'more': False, 'count': 0}})
 
     def test_autocomplete_explains_a_query_it_cannot_read(self):

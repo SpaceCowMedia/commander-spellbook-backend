@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from .mixins import ScryfallLinkMixin
 from .recipe import Recipe
 from .explanation import Explanation
-from .card import Card, WithUsedFace
+from .card import Card, UsesCard
 from .feature import Feature
 from .template import Template
 from .ingredient import ComboIngredient, ZoneLocationsField
@@ -130,7 +130,7 @@ class Combo(Recipe, Explanation, ScryfallLinkMixin):
         ] + Explanation.text_trigram_indexes('combo')
 
 
-class CardInCombo(ComboIngredient, WithUsedFace):
+class CardInCombo(ComboIngredient, UsesCard):
     id: int
     combo = models.ForeignKey(to=Combo, on_delete=models.CASCADE)
     combo_id: int

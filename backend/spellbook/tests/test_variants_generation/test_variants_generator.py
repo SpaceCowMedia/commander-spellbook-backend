@@ -2,6 +2,7 @@ import os
 from datetime import timedelta
 from itertools import chain
 from unittest import mock, skipUnless
+from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db.models import Count, F
 from django.test.utils import CaptureQueriesContext
@@ -20,6 +21,7 @@ from spellbook.variants.variants_generator import get_variants_from_graph
 from spellbook.variants.replacements import IngredientPositions, InitialStates, NeededFeatureOverrides, SourcedState, UsedFaces, VariantContext, VariantSources
 from spellbook.variants.replacements import get_default_zone_location_for_card, merge_used_faces
 from spellbook.variants.variants_generator import generate_variants, subtract_features
+from spellbook.variants.generation_tracking import GenerationScope, compute_fingerprints, load_stored_fingerprints, plan_incremental_generation
 from spellbook.variants.variants_generator import sync_variant_aliases, restore_variants
 from spellbook.variants.variants_generator import VariantDefinition, _restore_variant, _update_variant, _create_variant, _perform_bulk_saves
 from multiprocessing_utils import WORKERS_ENV_VAR, parallelism_is_available, resolve_workers
@@ -109,7 +111,6 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
             self.assertEqual(sut.exile_card_state, '')
             self.assertEqual(sut.graveyard_card_state, '')
             self.assertEqual(sut.library_card_state, '')
-            self.assertEqual(sut.must_be_commander, False)
             if isinstance(sut, CardInVariant):
                 self.assertEqual(sut.zone_locations, get_default_zone_location_for_card(sut.card))
                 self.assertIsNone(sut.used_face)
@@ -130,7 +131,6 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         context.render_ingredient(sut)
         # the locations left are the ones the rows agree on, ignoring the row that agrees on none
         self.assertEqual(sut.zone_locations, ZoneLocation.BATTLEFIELD)
-        self.assertTrue(sut.must_be_commander)
         self.assertEqual(sut.battlefield_card_state, 'battlefield_card_state, battlefield_card_state2 and battlefield_card_state3')
         # a location the ingredient does not start in keeps no state at all
         self.assertEqual(sut.exile_card_state, '')
@@ -499,6 +499,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
             with self.subTest(variant=id):
                 variant = Variant(id=id)
                 save_item = _restore_variant(data=data, variant=variant, variant_def=variant_def, restore_fields=True)
+                assert save_item is not None
                 self.assertEqual(variant.status, Variant.Status.NEW)
                 self.assertGreater(len(variant.name), 0)
                 self.assertGreater(len(variant.description), 0)
@@ -528,6 +529,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         )
         variant = Variant(id=id_from_cards_and_templates_ids([self.c4_id], []))
         save_item = _restore_variant(data=data, variant=variant, variant_def=variant_def, restore_fields=True)
+        assert save_item is not None
         self.assertEqual([c.card_id for c in save_item.uses], [self.c4_id])
         self.assertEqual(save_item.uses[0].zone_locations, ZoneLocation.HAND)
         self.assertEqual(variant.description, Combo.objects.get(pk=self.b3_id).description)
@@ -541,6 +543,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         variant = data.fetch_variants([id])[id]
         variant.description = 'not restored'
         save_item = _restore_variant(data=data, variant=variant, variant_def=variants[id], restore_fields=False)
+        assert save_item is not None
         self.assertEqual(variant.description, 'not restored')
         self.assertEqual(variant.status, Variant.Status.OK)
         self.assertFalse(save_item.uses_to_create)
@@ -549,7 +552,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         self.assertFalse(save_item.requires_to_update)
         self.assertFalse(save_item.produces_to_create)
         self.assertFalse(save_item.produces_to_update)
-        to_update, to_create = restore_variants(
+        to_update, to_create, _ = restore_variants(
             data=data,
             variants=variants,
             variant_instances=data.fetch_variants(variants.keys()),
@@ -575,6 +578,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         variant_def = variants[id]
         variant = data.fetch_variants([id])[id]
         save_item = _update_variant(data=data, id=id, variant_def=variant_def, variant=variant, restore=False, job='a-job')
+        assert save_item is not None
         self.assertFalse(save_item.variant_changed)
         self.assertFalse(save_item.restored)
         self.assertEqual(variant.status, Variant.Status.OK)
@@ -582,6 +586,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         Variant.objects.filter(pk=id).update(description_line_count=F('description_line_count') + 5)
         variant = data.fetch_variants([id])[id]
         save_item = _update_variant(data=data, id=id, variant_def=variant_def, variant=variant, restore=False, job='a-job')
+        assert save_item is not None
         self.assertTrue(save_item.variant_changed)
         self.assertEqual(variant.description_line_count, variant.description.count('\n') + 1 if variant.description else 0)
         self.assertFalse(save_item.restored)
@@ -589,6 +594,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         description = variant.description
         variant.description = 'stale description'
         save_item = _update_variant(data=data, id=id, variant_def=variant_def, variant=variant, restore=True, job='a-job')
+        assert save_item is not None
         self.assertTrue(save_item.variant_changed)
         self.assertEqual(variant.description, description)
         self.assertEqual(variant.status, Variant.Status.NEW)
@@ -603,6 +609,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         for id, variant_def in variants.items():
             with self.subTest(variant=id):
                 save_item = _create_variant(data=data, id=id, variant_def=variant_def, job='a-job')
+                assert save_item is not None
                 variant = save_item.variant
                 self.assertEqual(variant.id, id)
                 self.assertEqual(variant.generated_by, 'a-job')
@@ -621,7 +628,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
     def test_perform_bulk_save(self):
         data = Data()
         variants = get_variants_from_graph(data)
-        to_update, to_create = restore_variants(data=data, variants=variants, variant_instances={}, to_restore=set(), job='a-job')
+        to_update, to_create, _ = restore_variants(data=data, variants=variants, variant_instances={}, to_restore=set(), job='a-job')
         self.assertFalse(to_update)
         _perform_bulk_saves(data, to_create, [], set())
         self.assertEqual(Variant.objects.count(), self.expected_variant_count)
@@ -643,7 +650,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         restored_ids = {v.id, *Variant.objects.exclude(pk=v.pk).values_list('pk', flat=True)[:2]}
         data = Data()
         variants = get_variants_from_graph(data)
-        to_update, to_create = restore_variants(
+        to_update, to_create, _ = restore_variants(
             data=data,
             variants=variants,
             variant_instances=data.fetch_variants(variants.keys()),
@@ -1070,7 +1077,7 @@ class DeltaWritesTests(SpellbookTestCaseWithSeeding):
         data = Data()
         variants = get_variants_from_graph(data)
         variant_instances = data.fetch_variants(variants.keys())
-        to_update, to_create = restore_variants(
+        to_update, to_create, _ = restore_variants(
             data=data,
             variants=variants,
             variant_instances=variant_instances,
@@ -1125,7 +1132,7 @@ class DeltaWritesTests(SpellbookTestCaseWithSeeding):
         data = Data()
         variants = get_variants_from_graph(data)
         variant_instances = data.fetch_variants(variants.keys())
-        to_update, _ = restore_variants(
+        to_update, _, _ = restore_variants(
             data=data,
             variants=variants,
             variant_instances=variant_instances,
@@ -2028,3 +2035,85 @@ class IngredientOrderTests(SpellbookTestCase):
         variant = self.variant_of(generator)
         self.assertEqual([requirement.template.name for requirement in variant.templateinvariant_set.order_by('order')], ['Order Template One', 'Order Template Two'])
         self.assertEqual([use.card.name for use in variant.cardinvariant_set.order_by('order')], ['A', 'B', 'C'])
+
+
+class CommanderTests(SpellbookTestCase):
+    def setUp(self):
+        super().setUp()
+        self.legend = curated_card(name='Legend', identity='W', type_line='Legendary Creature — Human', mana_value=3)
+        self.other = curated_card(name='Other', identity='B', type_line='Creature — Human', mana_value=2)
+        self.result = Feature.objects.create(name='Result', status=Feature.Status.STANDALONE)
+        self.combo = Combo.objects.create(status=Combo.Status.GENERATOR)
+        self.combo.produces.add(self.result)
+        self.commander_row = CardInCombo.objects.create(card=self.legend, combo=self.combo, order=1, zone_locations=ZoneLocation.COMMAND_ZONE, must_be_commander=True)
+        CardInCombo.objects.create(card=self.other, combo=self.combo, order=2, zone_locations=ZoneLocation.BATTLEFIELD)
+        self.variant_id = id_from_cards_and_templates_ids([card_number(self.legend), card_number(self.other)], [])
+
+    def test_a_variant_its_commander_cannot_lead_is_discarded(self):
+        self.generate_variants()
+        self.assertFalse(Variant.objects.exists())
+        Card.objects.filter(pk=self.legend.pk).update(identity='WB')
+        self.generate_variants()
+        self.assertTrue(Variant.objects.filter(pk=self.variant_id).exists())
+        Card.objects.filter(pk=self.legend.pk).update(identity='W')
+        self.generate_variants()
+        self.assertFalse(Variant.objects.exists())
+
+    def test_a_partner_from_the_whole_card_pool_can_complete_the_identity(self):
+        Card.objects.filter(pk=self.legend.pk).update(oracle_text='Partner (You can have two commanders if both have partner.)')
+        Card.objects.create(name='Uncurated Partner', identity='B', type_line='Legendary Creature — Human', oracle_text='Partner', mana_value=2)
+        self.generate_variants()
+        self.assertTrue(Variant.objects.filter(pk=self.variant_id).exists())
+
+    def test_must_be_commander_follows_the_combos_without_a_restore(self):
+        Card.objects.filter(pk=self.legend.pk).update(identity='WB')
+        self.generate_variants()
+        CardInVariant.objects.filter(variant_id=self.variant_id).update(must_be_commander=False)
+        CardInVariant.objects.filter(variant_id=self.variant_id, card_id=card_number(self.other)).update(must_be_commander=True)
+        self.generate_variants()
+        self.assertEqual(Variant.objects.get(pk=self.variant_id).status, Variant.Status.NEW)
+        self.assertEqual(
+            dict(CardInVariant.objects.filter(variant_id=self.variant_id).values_list('card_id', 'must_be_commander')),
+            {card_number(self.legend): True, card_number(self.other): False},
+        )
+
+    def test_a_needed_feature_row_asking_for_a_commander_makes_its_replacement_one(self):
+        Card.objects.filter(pk=self.legend.pk).update(identity='WB')
+        self.commander_row.delete()
+        needed = Feature.objects.create(name='Needed', status=Feature.Status.HELPER)
+        FeatureOfCard.objects.create(card=self.legend, feature=needed, zone_locations=ZoneLocation.BATTLEFIELD)
+        row = FeatureNeededInCombo.objects.create(feature=needed, combo=self.combo, order=1)
+        self.generate_variants()
+        self.assertFalse(CardInVariant.objects.get(variant_id=self.variant_id, card_id=card_number(self.legend)).must_be_commander)
+        row.must_be_commander = True
+        row.save()
+        self.generate_variants()
+        self.assertTrue(CardInVariant.objects.get(variant_id=self.variant_id, card_id=card_number(self.legend)).must_be_commander)
+        Card.objects.filter(pk=self.legend.pk).update(identity='W')
+        self.generate_variants()
+        self.assertFalse(Variant.objects.exists())
+
+    def test_a_card_that_cannot_be_a_commander_is_refused(self):
+        self.commander_row.full_clean()
+        row = CardInCombo(card=self.other, combo=self.combo, order=3, zone_locations=ZoneLocation.COMMAND_ZONE, must_be_commander=True)
+        with self.assertRaisesMessage(ValidationError, 'Other cannot be a commander.'):
+            row.full_clean()
+        feature_of_card = FeatureOfCard(card=self.other, feature=self.result, zone_locations=ZoneLocation.COMMAND_ZONE, must_be_commander=True)
+        with self.assertRaisesMessage(ValidationError, 'Other cannot be a commander.'):
+            feature_of_card.full_clean()
+        row.clean_fields(exclude={'must_be_commander'})
+
+    def test_a_new_partner_regenerates_the_combos_of_the_commanders_it_pairs_with(self):
+        Card.objects.filter(pk=self.legend.pk).update(oracle_text='Partner (You can have two commanders if both have partner.)')
+        unrelated = Combo.objects.create(status=Combo.Status.GENERATOR)
+        CardInCombo.objects.create(card=self.other, combo=unrelated, order=1, zone_locations=ZoneLocation.HAND)
+        FeatureProducedInCombo.objects.create(feature=self.result, combo=unrelated)
+        generate_variants(incremental=True)
+        self.assertFalse(Variant.objects.filter(pk=self.variant_id).exists())
+        Card.objects.create(name='Uncurated Partner', identity='B', type_line='Legendary Creature — Human', oracle_text='Partner', mana_value=2)
+        data = Data()
+        plan = plan_incremental_generation(data, compute_fingerprints(data), load_stored_fingerprints())
+        self.assertEqual(plan.scope, GenerationScope.INCREMENTAL)
+        self.assertEqual(plan.regenerated_combo_ids, {self.combo.pk})
+        generate_variants(incremental=True)
+        self.assertTrue(Variant.objects.filter(pk=self.variant_id).exists())

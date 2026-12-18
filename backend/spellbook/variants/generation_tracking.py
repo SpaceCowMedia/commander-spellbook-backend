@@ -6,6 +6,7 @@ from enum import Enum
 from typing import Iterable
 from django.utils import timezone
 from spellbook.models import Combo, Variant, Playable, VariantGenerationFingerprints
+from spellbook.models.commanders import Commander
 from spellbook.models.constants import DEFAULT_CARD_LIMIT, DEFAULT_VARIANT_LIMIT, HIGHER_CARD_LIMIT, LOWER_VARIANT_LIMIT
 from .variant_data import Data
 
@@ -15,7 +16,7 @@ Fingerprints = dict[str, dict[int, str]]
 
 # Bump this version to force a full regeneration
 # whenever the generation algorithm changes in a way that affects its output.
-_FINGERPRINT_VERSION = 9
+_FINGERPRINT_VERSION = 10
 
 _META_KIND = 'meta'
 _ENTITY_KINDS = ('card', 'template', 'feature', 'combo')
@@ -73,6 +74,12 @@ def _meta_payload() -> dict[str, int]:
     }
 
 
+def commander_fingerprint(data: Data, commander: Commander) -> tuple:
+    '''What a commander brings to the variants it may lead: itself and every partner it may take from
+    the whole card pool, so that a new partner regenerates only the combos of the commanders it pairs with.'''
+    return commander.key(), sorted(partner.key() for partner in data.commanders.partners_of(commander))
+
+
 def compute_fingerprints(data: Data) -> Fingerprints:
     '''
     Computes input fingerprints for every entity involved in variant generation,
@@ -96,9 +103,13 @@ def compute_fingerprints(data: Data) -> Fingerprints:
             tuple(str(getattr(card, field)) for field in playable_fields),
             tuple(getattr(card, field) for field in _CARD_FINGERPRINT_FIELDS),
             feature_of_card_rows,
+            commander_fingerprint(data, Commander.of(card)) if card.is_commander else (),
         ))
     template_fingerprints = {
-        template_id: _hash_parts((template.name,))
+        template_id: _hash_parts((
+            template.name,
+            sorted(commander_fingerprint(data, candidate) for candidate in data.commanders.template_candidates.get(template_id, ())),
+        ))
         for template_id, template in data.id_to_template.items()
     }
     feature_fingerprints = {
@@ -121,6 +132,7 @@ def compute_fingerprints(data: Data) -> Fingerprints:
                 feature_needed_in_combo.quantity,
                 feature_needed_in_combo.in_replacements,
                 feature_needed_in_combo.zone_locations,
+                feature_needed_in_combo.must_be_commander,
                 tuple(sorted(data.feature_needed_in_combo_to_attributes_matcher[feature_needed_in_combo.id].any_of)),
                 tuple(sorted(data.feature_needed_in_combo_to_attributes_matcher[feature_needed_in_combo.id].all_of)),
                 tuple(sorted(data.feature_needed_in_combo_to_attributes_matcher[feature_needed_in_combo.id].none_of)),

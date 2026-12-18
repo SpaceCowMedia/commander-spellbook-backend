@@ -13,7 +13,7 @@ from .playable import Playable
 from .explanation import Explanation
 from .recipe import Recipe
 from .mixins import BatchedUpdateModelMixin, ScryfallLinkMixin, PreSaveSerializedModelMixin, PreSaveSerializedManager
-from .card import Card, WithUsedFace
+from .card import Card, UsesCard
 from .template import Template
 from .feature import Feature
 from .ingredient import OrderedIngredient, ZoneLocation
@@ -387,7 +387,7 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
         return format_html('<a href="{}" target="_blank">{}</a>', link, text)
 
 
-class CardInVariant(OrderedIngredient, WithUsedFace):
+class CardInVariant(OrderedIngredient, UsesCard):
     id: int
     variant = models.ForeignKey(to=Variant, on_delete=models.CASCADE)
     variant_id: str

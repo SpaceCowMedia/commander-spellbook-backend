@@ -160,12 +160,7 @@ def is_filter(value: ScryfallValue) -> Q:
         case 'phyrexian':
             return Q(mana_cost__icontains='/P}')
         case 'commander':
-            return Q(legal_commander=True) & Q(
-                Q(type_line__icontains='Legendary Creature'),
-                Q(type_line__icontains='Background'),
-                Q(oracle_text__icontains='can be your commander'),
-                _connector=Q.OR,
-            )
+            return Q(is_commander=True)
         case 'reserved':
             return Q(reserved=True)
         case 'gamechanger' | 'game_changer':

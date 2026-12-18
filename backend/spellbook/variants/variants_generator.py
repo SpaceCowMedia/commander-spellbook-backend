@@ -11,7 +11,7 @@ from .multiset import FrozenMultiset
 from .variant_data import Data, CardInVariantRow, TemplateInVariantRow, FeatureProducedByVariantRow
 from .variant_set import VariantSet, cardid, templateid
 from .combo_graph import FeatureWithAttributes, Graph, GraphError, featureid
-from .replacements import IngredientPositions, VariantContext, VariantSources
+from .replacements import IngredientPositions, Recipe, VariantContext, VariantSources, commanders_of
 from .generation_tracking import (
     GenerationPlan, GenerationScope, plan_full_generation, plan_incremental_generation,
     compute_fingerprints, load_stored_fingerprints, store_fingerprints,
@@ -249,7 +249,6 @@ def _copy_state_from_row(destination: CardInVariant | TemplateInVariant, row: Ca
     destination.zone_locations = row.zone_locations
     for state in Ingredient.CARD_STATE_FIELDS.values():
         setattr(destination, state, getattr(row, state))
-    destination.must_be_commander = row.must_be_commander
     destination.order = row.order
     if isinstance(destination, CardInVariant) and isinstance(row, CardInVariantRow):
         destination.used_face = row.used_face
@@ -264,6 +263,16 @@ def _ingredient_changed(ingredient: CardInVariant | TemplateInVariant, row: Card
     return False
 
 
+def replacements_of(data: Data, variant_def: VariantDefinition) -> dict[FeatureWithAttributes, list[Recipe]]:
+    return {
+        feature_wth_attributes: [
+            ([data.id_to_card[i] for i in recipe.card_ids.distinct_elements()], [data.id_to_template[i] for i in recipe.template_ids.distinct_elements()])
+            for recipe in recipes
+        ]
+        for feature_wth_attributes, recipes in variant_def.feature_replacements.items()
+    }
+
+
 def order_ingredients(ingredients: dict[int, _I], positions: Mapping[int, int]) -> list[_I]:
     for key, ingredient in ingredients.items():
         ingredient.order = positions[key]
@@ -275,7 +284,9 @@ def _restore_variant(
         variant: Variant,
         variant_def: VariantDefinition,
         restore_fields: bool,
-) -> VariantBulkSaveItem:
+) -> VariantBulkSaveItem | None:
+    '''The objects a variant definition stands for, or None when its commanders cannot lead a deck
+    holding all of its cards.'''
     # Prepare related objects collections
     used_cards: list[CardInVariant] = []
     old_uses_rows: dict[int, CardInVariantRow] = {}
@@ -328,18 +339,23 @@ def _restore_variant(
     ordered_uses = order_ingredients(uses, positions.cards)
     ordered_requires = order_ingredients(requires, positions.templates)
 
+    commander_cards, commander_templates = commanders_of(data, sources, positions, lambda: replacements_of(data, variant_def))
+    if (commander_cards or commander_templates) and not data.commanders.can_lead(
+        [(data.id_to_card[card_id], variant_def.card_ids[card_id]) for card_id in commander_cards],
+        [(template_id, variant_def.template_ids[template_id]) for template_id in commander_templates],
+        [data.id_to_card[card_id] for card_id in variant_def.card_ids.distinct_elements()],
+    ):
+        return None
+    for card_in_variant in ordered_uses:
+        card_in_variant.must_be_commander = card_in_variant.card_id in commander_cards
+    for template_in_variant in ordered_requires:
+        template_in_variant.must_be_commander = template_in_variant.template_id in commander_templates
+
     if restore_fields:
         # update the variant status
         variant.status = Variant.Status.NEW
         # re-generate the text fields
-        replacements = {
-            feature_wth_attributes: [
-                ([data.id_to_card[i] for i in recipe.card_ids.distinct_elements()], [data.id_to_template[i] for i in recipe.template_ids.distinct_elements()])
-                for recipe in recipes
-            ]
-            for feature_wth_attributes, recipes in variant_def.feature_replacements.items()
-        }
-        context = VariantContext.build(replacements, sources, positions)
+        context = VariantContext.build(replacements_of(data, variant_def), sources, positions)
 
         ingredients: list[CardInVariant | TemplateInVariant] = [*ordered_uses, *ordered_requires]
         for ingredient in ingredients:
@@ -402,13 +418,15 @@ def _update_variant(
         variant_def: VariantDefinition,
         variant: Variant,
         restore: bool,
-        job: str | None) -> VariantBulkSaveItem:
+        job: str | None) -> VariantBulkSaveItem | None:
     save_item = _restore_variant(
         data=data,
         variant=variant,
         variant_def=variant_def,
         restore_fields=restore,
     )
+    if save_item is None:
+        return None
     if restore:
         variant.generated_by = job
     # perform pre_save early, outside of the save transaction, to also include
@@ -429,7 +447,7 @@ def _create_variant(
         data: Data,
         id: str,
         variant_def: VariantDefinition,
-        job: str | None) -> VariantBulkSaveItem:
+        job: str | None) -> VariantBulkSaveItem | None:
     variant = Variant(
         id=id,
         generated_by=job,
@@ -440,7 +458,8 @@ def _create_variant(
         variant_def=variant_def,
         restore_fields=True,
     )
-    variant.pre_save()
+    if save_item is not None:
+        variant.pre_save()
     return save_item
 
 
@@ -450,29 +469,37 @@ def restore_variants(
     variant_instances: dict[str, Variant],
     to_restore: set[str],
     job: str | None,
-) -> tuple[list[VariantBulkSaveItem], list[VariantBulkSaveItem]]:
-    '''Runs in the main process: forked workers were no faster and held twice the memory.'''
+) -> tuple[list[VariantBulkSaveItem], list[VariantBulkSaveItem], set[str]]:
+    '''Runs in the main process: forked workers were no faster and held twice the memory. Also returns
+    the ids of the variants discarded because their commanders cannot lead them.'''
     to_bulk_update = list[VariantBulkSaveItem]()
     to_bulk_create = list[VariantBulkSaveItem]()
+    discarded = set[str]()
     for id, variant_def in variants.items():
         variant = variant_instances.get(id)
         if variant is not None:
-            to_bulk_update.append(_update_variant(
+            save_item = _update_variant(
                 data=data,
                 id=id,
                 variant_def=variant_def,
                 variant=variant,
                 restore=id in to_restore,
                 job=job,
-            ))
+            )
+            saved_into = to_bulk_update
         else:
-            to_bulk_create.append(_create_variant(
+            save_item = _create_variant(
                 data=data,
                 id=id,
                 variant_def=variant_def,
                 job=job,
-            ))
-    return to_bulk_update, to_bulk_create
+            )
+            saved_into = to_bulk_create
+        if save_item is None:
+            discarded.add(id)
+        else:
+            saved_into.append(save_item)
+    return to_bulk_update, to_bulk_create, discarded
 
 
 # ---------------------------------------------------------------------------
@@ -635,6 +662,8 @@ def generate_variants(
         log('Variant generation started for all combos.')
     log('Fetching data...')
     data = Data()
+    for name in data.commanders.unknown_rulebreakers:
+        log_error(f'Rulebreaker {name} is not known: variants it leads are kept whatever their color identity. Add it to spellbook.models.commanders.RULEBREAKERS.')
     progress(8, 100)
     # The loaded dataset is read-only reference data from here on: freezing it
     # exempts it from garbage collector scans for the rest of the generation
@@ -706,7 +735,7 @@ def _generate_variants(
     )
     log(f'Processing {len(variants)} variants...')
     variant_instances = data.fetch_variants(id for id in variants if id in old_id_set)
-    to_bulk_update, to_bulk_create = restore_variants(
+    to_bulk_update, to_bulk_create, discarded = restore_variants(
         data=data,
         variants=variants,
         variant_instances=variant_instances,
@@ -714,7 +743,9 @@ def _generate_variants(
         job=job,
     )
     progress(85, 100)
-    new_id_set = set(variants.keys())
+    if discarded:
+        log(f'Discarded {len(discarded)} variants whose commanders cannot lead them.')
+    new_id_set = set(variants.keys()) - discarded
     added = new_id_set - old_id_set
     restored = new_id_set & to_restore
     if plan.scope is GenerationScope.FULL:
@@ -732,10 +763,10 @@ def _generate_variants(
         }
     else:
         to_delete = set[str]()
-    log(f'Saving {len(variants)} variants...')
+    log(f'Saving {len(new_id_set)} variants...')
     _perform_bulk_saves(data, to_bulk_create, to_bulk_update, to_delete, log, progress=lambda x, t: progress(85 + int(x / t * 10), 100))
     progress(97, 100)
-    log(f'Saved {len(variants)} variants.')
+    log(f'Saved {len(new_id_set)} variants.')
     log(f'Added {len(added)} new variants.')
     log(f'Updated {len(restored)} variants.')
     log(f'Deleted {len(to_delete)} variants.')

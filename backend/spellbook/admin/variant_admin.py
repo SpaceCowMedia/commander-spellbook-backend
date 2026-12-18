@@ -21,7 +21,7 @@ from .ingredient_admin import IngredientAdmin
 
 
 class CardInVariantAdminInline(IngredientAdmin):
-    readonly_fields = ['card_name']
+    readonly_fields = ['card_name', 'must_be_commander']
     fields = ['card_name', IngredientAdmin.fields[0], 'used_face', *IngredientAdmin.fields[1:]]  # pyright: ignore[reportGeneralTypeIssues]
     model = CardInVariant
     verbose_name = 'Card'
@@ -41,7 +41,7 @@ class CardInVariantAdminInline(IngredientAdmin):
 
 
 class TemplateInVariantAdminInline(IngredientAdmin):
-    readonly_fields = ['template']
+    readonly_fields = ['template', 'must_be_commander']
     fields = ['template', *IngredientAdmin.fields]
     model = TemplateInVariant
     verbose_name = 'Template'

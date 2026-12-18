@@ -1,9 +1,10 @@
 from dataclasses import dataclass, fields
 from spellbook.models.card import Card, FeatureOfCard
+from spellbook.models.commanders import CommanderPool
 from spellbook.models.feature import Feature
 from spellbook.models.feature_attribute import FeatureAttribute
 from spellbook.models.combo import Combo, CardInCombo, TemplateInCombo, FeatureNeededInCombo, FeatureProducedInCombo, FeatureRemovedInCombo
-from spellbook.models.template import Template
+from spellbook.models.template import Template, TemplateMatch
 from spellbook.models.variant import Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, VariantOfCombo, VariantIncludesCombo
 
 
@@ -107,6 +108,7 @@ class Data:
         featureofcard_attributes = list(FeatureOfCard.attributes.through.objects.order_by())
         # Templates
         templates = list(Template.objects.order_by())
+        templatematches = list(TemplateMatch.objects.order_by().values_list('template_id', 'card_id'))
         # Combos
         combos = list(Combo.objects.order_by())  # Draft combos are only used to update the variant count
         cardincombos = list(CardInCombo.objects.filter(combo__status__in=(Combo.Status.GENERATOR, Combo.Status.UTILITY)).order_by())
@@ -253,6 +255,10 @@ class Data:
                 x.add(i)
         self.variant_produces_feature_dict = {(f.feature_id, f.variant_id): f for f in featureproducedbyvariants if f.feature_id in self.id_to_feature and f.variant_id in self.id_to_variant}
         self.utility_features_ids = frozenset(f.id for f in self.id_to_feature.values() if f.is_utility)
+        self.template_to_matched_card_pks = {t.id: list[int]() for t in templates}
+        for template_id, card_pk in templatematches:
+            self.template_to_matched_card_pks[template_id].append(card_pk)
+        self.commanders = CommanderPool.load(cards, {t.template_id: self.template_to_matched_card_pks[t.template_id] for t in templateincombos if t.must_be_commander})
 
     def fetch_variants(self, ids) -> dict[str, Variant]:
         '''Hydrates full Variant model instances for the given ids, in chunks.'''

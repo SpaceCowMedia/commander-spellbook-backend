@@ -187,9 +187,9 @@ class EstimateBracketTests(TestCase):
         return variant, recipe
 
     def test_commander_card_is_classified_as_arguable_not_sure(self):
-        sure1 = Card(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
-        sure2 = Card(pk=2, name='Sure Two', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
-        commander = Card(pk=3, name='Commander Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
+        sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
+        sure2 = Card.objects.create(pk=2, name='Sure Two', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
+        commander = Card.objects.create(pk=3, name='Commander Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
         variant, recipe = self._make_recipe(cards=[(sure1, 1, False), (sure2, 1, False), (commander, 1, False)])
         result = estimate_bracket(
             cards={sure1: 1, sure2: 1, commander: 1},
@@ -201,8 +201,8 @@ class EstimateBracketTests(TestCase):
         self.assertTrue(combo.arguably_two_card)
 
     def test_command_zone_template_is_classified_as_arguable_not_sure(self):
-        sure1 = Card(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
-        sure2 = Card(pk=2, name='Sure Two', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
+        sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
+        sure2 = Card.objects.create(pk=2, name='Sure Two', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
         template = Template(pk=1, name='Commander Template', scryfall_query='o:test')
         variant, recipe = self._make_recipe(
             cards=[(sure1, 1, False), (sure2, 1, False)],
@@ -218,9 +218,9 @@ class EstimateBracketTests(TestCase):
         self.assertTrue(combo.arguably_two_card)
 
     def test_must_be_commander_card_and_template_are_excluded_entirely(self):
-        sure1 = Card(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
-        sure2 = Card(pk=2, name='Sure Two', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
-        commander = Card(pk=3, name='Commander Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
+        sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
+        sure2 = Card.objects.create(pk=2, name='Sure Two', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
+        commander = Card.objects.create(pk=3, name='Commander Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
         template = Template(pk=1, name='Commander Template', scryfall_query='o:test')
         for cards, templates in (
             ([(sure1, 1, False), (sure2, 1, False), (commander, 1, True)], []),
@@ -237,7 +237,7 @@ class EstimateBracketTests(TestCase):
                 self.assertTrue(combo.definitely_two_card)
 
     def test_plain_template_is_classified_as_sure(self):
-        sure1 = Card(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
+        sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
         template = Template(pk=1, name='Regular Template', scryfall_query='o:test')
         variant, recipe = self._make_recipe(
             cards=[(sure1, 1, False)],
@@ -252,8 +252,8 @@ class EstimateBracketTests(TestCase):
         self.assertTrue(combo.definitely_two_card)
 
     def test_commander_in_provided_commanders_set_is_excluded_entirely(self):
-        sure1 = Card(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
-        commander = Card(pk=2, name='Commander Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
+        sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
+        commander = Card.objects.create(pk=2, name='Commander Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
         variant, recipe = self._make_recipe(cards=[(sure1, 1, False), (commander, 1, False)])
         result = estimate_bracket(
             cards={sure1: 1, commander: 1},
@@ -264,10 +264,10 @@ class EstimateBracketTests(TestCase):
         self.assertTrue(combo.definitely_two_card)
 
     def test_commander_eligible_card_not_in_commanders_set_is_classified_as_sure(self):
-        sure1 = Card(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
-        sure2 = Card(pk=2, name='Sure Two', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
-        real_commander = Card(pk=3, name='Real Commander', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
-        commander_eligible = Card(pk=4, name='Commander Eligible', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
+        sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
+        sure2 = Card.objects.create(pk=2, name='Sure Two', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
+        real_commander = Card.objects.create(pk=3, name='Real Commander', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
+        commander_eligible = Card.objects.create(pk=4, name='Commander Eligible', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
         variant, recipe = self._make_recipe(cards=[(sure1, 1, False), (sure2, 1, False), (real_commander, 1, False), (commander_eligible, 1, False)])
         result = estimate_bracket(
             cards={sure1: 1, sure2: 1, real_commander: 1, commander_eligible: 1},

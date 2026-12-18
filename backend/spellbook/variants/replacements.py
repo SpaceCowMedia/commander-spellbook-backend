@@ -804,7 +804,7 @@ class NeededFeatureOverrides(ByIngredient):
 
     @classmethod
     def collect(cls, data: Data, needed_combos: Sequence[Combo], reached: Mapping[int, Sequence[Way]]) -> 'NeededFeatureOverrides':
-        '''What every needed feature row asking for a starting location reaches: the ingredients the ways
+        '''What every needed feature row asking for a starting location or a commander reaches: the ingredients the ways
         satisfying it name, so that two rows of a combo needing the same feature each start their own.
         The rows are met combo by combo, in the order each combo asks for them, which is the order their
         states are written in.'''
@@ -812,7 +812,7 @@ class NeededFeatureOverrides(ByIngredient):
         templates = dict[templateid, NeededFeatureOverride]()
         for combo in needed_combos:
             for row in data.combo_to_needed_features[combo.id]:
-                if not row.zone_locations:
+                if not row.zone_locations and not row.must_be_commander:
                     continue
                 for way in reached.get(row.id, ()):
                     for item in way.named():
@@ -827,6 +827,50 @@ class NeededFeatureOverrides(ByIngredient):
                             asked = by_id[key] = NeededFeatureOverride()
                         asked.add(row)
         return cls(cards=cards, templates=templates)
+
+
+def walk_ways(
+    replacements: Mapping[FeatureWithAttributes, Sequence[Recipe]],
+    sources: VariantSources,
+    positions: IngredientPositions,
+) -> tuple['DictionaryBuilder', FeatureIndex, dict[int, list[Way]]]:
+    '''Walks every way of producing each feature of a variant, then deals them to the needed rows of
+    its combos: what each combo sees of them, and the ways each needed row reaches.'''
+    data = sources.data
+    builder = DictionaryBuilder(sources, positions)
+    alternatives = way_alternatives(data, replacements, positions)
+    for offered in alternatives.values():
+        for alternative in offered:
+            builder.walk(alternative.way)
+    index, reached = index_of(data, needed_rows_by_feature(data, sources.combos), alternatives)
+    return builder, index, reached
+
+
+def commanders_of(
+    data: Data,
+    sources: VariantSources,
+    positions: IngredientPositions,
+    replacements: Callable[[], Mapping[FeatureWithAttributes, Sequence[Recipe]]],
+) -> tuple[frozenset[cardid], frozenset[templateid]]:
+    '''The ingredients of a variant that must be its commanders: those a row they inherit their state
+    from asks to be one, and those replacing a needed feature row asking for one. The ways reaching the
+    needed rows are only followed when one of them asks.'''
+    if not any(row.must_be_commander for combo in sources.combos for rows in (data.combo_to_cards[combo.id], data.combo_to_templates[combo.id], data.combo_to_needed_features[combo.id]) for row in rows) and not any(isinstance(source, FeatureOfCard) and source.must_be_commander for source in sources.sources):
+        return frozenset(), frozenset()
+    initial_states = InitialStates.collect(data, sources.sources, positions)
+    overrides = NeededFeatureOverrides(cards={}, templates={})
+    if any(row.must_be_commander for combo in sources.combos for row in data.combo_to_needed_features[combo.id]):
+        _, _, reached = walk_ways(replacements(), sources, positions)
+        overrides = NeededFeatureOverrides.collect(data, sources.combos, reached)
+
+    def asked(states: Mapping[int, Sequence[SourcedState]], requests: Mapping[int, NeededFeatureOverride], ingredients: Iterable[int]) -> frozenset[int]:
+        return frozenset(
+            ingredient
+            for ingredient in ingredients
+            if any(state.row.must_be_commander for state in states.get(ingredient, ())) or ingredient in requests and any(row.must_be_commander for row in requests[ingredient].rows)
+        )
+
+    return asked(initial_states.cards, overrides.cards, positions.cards), asked(initial_states.templates, overrides.templates, positions.templates)
 
 
 # ---------------------------------------------------------------------------
@@ -1041,12 +1085,7 @@ class VariantContext:
         is what makes a card used by one face show that half of its name.'''
         data = sources.data
         initial_states = InitialStates.collect(data, sources.sources, positions)
-        builder = DictionaryBuilder(sources, positions)
-        alternatives = way_alternatives(data, replacements, positions)
-        for offered in alternatives.values():
-            for alternative in offered:
-                builder.walk(alternative.way)
-        index, reached = index_of(data, needed_rows_by_feature(data, sources.combos), alternatives)
+        builder, index, reached = walk_ways(replacements, sources, positions)
         roots = roots_of(data, sources.sources, sources.generator_combo_ids)
         return cls(
             data=data,
@@ -1145,8 +1184,8 @@ class VariantContext:
 
     def render_ingredient(self, ingredient: CardInVariant | TemplateInVariant) -> None:
         '''Writes everything an ingredient of the variant inherits from its sources: where it starts,
-        whether it must be the commander, which face it is used by, and its starting card states, each
-        assembled the way the text fields of the variant are, so that a reference to the same state
+        which face it is used by, and its starting card states, each assembled the way the text fields
+        of the variant are, so that a reference to the same state
         writes the state another source asks the same ingredient for. What the needed feature rows it
         replaces ask of it comes first, both for the locations and for the states, and an ingredient no
         source asks anything of falls back to the defaults of its kind.'''
@@ -1156,7 +1195,6 @@ class VariantContext:
         asked_states = [SourcedState(self.source_of_combo[row.combo_id], row) for row in asked.rows]
         inherited_locations = merge_zone_locations(rows) if rows else default_zone_locations(self.data, ingredient)
         ingredient.zone_locations = asked.zone_locations() or inherited_locations
-        ingredient.must_be_commander = any(row.must_be_commander for row in rows)
         if isinstance(ingredient, CardInVariant):
             ingredient.used_face = merge_used_faces(rows)
         for location, state_field in Ingredient.CARD_STATE_FIELDS.items():

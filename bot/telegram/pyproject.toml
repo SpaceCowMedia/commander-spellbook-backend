@@ -7,7 +7,7 @@ dependencies = [
     "python-telegram-bot[http2]==22.8",
     # spellbook_client is provided on PYTHONPATH rather than installed, so its runtime
     # dependencies are listed here.
-    "urllib3==2.8.0",
+    "urllib3==2.8.1",
     "python-dateutil==4.0.0",
     "aiohttp==3.14.5",
     "aiohttp-retry==2.9.1",

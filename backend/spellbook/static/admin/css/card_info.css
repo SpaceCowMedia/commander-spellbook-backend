@@ -1,6 +1,8 @@
 .card-info-tooltip {
     max-width: none;
     max-height: none;
+    /* fitted under the pointer, a preview would take the clicks meant for its link and close itself, open again, forever */
+    pointer-events: none;
 }
 .card-info-tooltip>.ui-tooltip-content {
     display: contents;

@@ -222,7 +222,7 @@ const card_info = {
         });
     },
     setup_image_tooltip: function (element, fetch_html) {
-        django.jQuery(element).tooltip({
+        const tooltip = django.jQuery(element).tooltip({
             items: element,
             classes: {
                 "ui-tooltip": "ui-corner-all ui-widget-shadow card-info-tooltip"
@@ -246,6 +246,8 @@ const card_info = {
         }).dblclick(function() {
             django.jQuery(this).tooltip('close');
         });
+        // a preview opened by focus closes only on blur: the focus a page gives back to a link right-clicked before switching tabs left it stuck open
+        tooltip.off('focusin' + tooltip.tooltip('instance').eventNamespace);
     },
     setup_input_tooltip: function (element, model_name = 'card') {
         this.setup_image_tooltip(element, () => this.fetch_preview_html(element.value, model_name));

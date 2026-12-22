@@ -160,9 +160,9 @@ class EstimateBracketUnknownCommandersViewTests(SpellbookTestCaseWithSeeding):
                 with self.subTest('enabled', content_type=content_type, value=value):
                     self.assertEqual(self._estimate(content_type, unknown_commanders=value), ['three_card_combo_with_commander'])
             with self.subTest('enabled with commanders in the decklist', content_type=content_type):
-                self.assertEqual(self._estimate(content_type, unknown_commanders='true', commanders=[self.commander_card]), ['arguable_two_card_combo'])
+                self.assertEqual(self._estimate(content_type, unknown_commanders='true', commanders=[self.commander_card]), ['contextual_two_card_combo'])
             with self.subTest('omitted with commanders in the decklist', content_type=content_type):
-                self.assertEqual(self._estimate(content_type, commanders=[self.commander_card]), ['arguable_two_card_combo'])
+                self.assertEqual(self._estimate(content_type, commanders=[self.commander_card]), ['contextual_two_card_combo'])
 
     def test_unknown_commanders_filter_in_browsable_api(self):
         param = UnknownCommandersFilter.query_param

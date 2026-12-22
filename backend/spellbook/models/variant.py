@@ -494,8 +494,8 @@ class BracketVerdict(models.TextChoices):
 
 
 class BracketRule(models.TextChoices):
-    ARGUABLE_TWO_CARD_COMBO = 'arguable_two_card_combo'
     BANNED_CARDS = 'banned_cards'
+    CONTEXTUAL_TWO_CARD_COMBO = 'contextual_two_card_combo'
     CONTROL_ALL_OPPONENTS = 'control_all_opponents'
     CONTROL_SOME_OPPONENTS = 'control_some_opponents'
     EXTRA_TURN_CARDS = 'extra_turn_cards'
@@ -521,8 +521,8 @@ class BracketRule(models.TextChoices):
 BRACKETS = (1, 2, 3, 4, 5)
 # the brackets each rule rules out, then the ones it leaves to a judgement call: every other bracket allows it
 BRACKET_RULE_VERDICTS: dict[BracketRule, tuple[tuple[int, ...], tuple[int, ...]]] = {
-    BracketRule.ARGUABLE_TWO_CARD_COMBO: ((), (1, 2, 3)),
     BracketRule.BANNED_CARDS: ((1, 2, 3, 4, 5), ()),
+    BracketRule.CONTEXTUAL_TWO_CARD_COMBO: ((), (1, 2, 3)),
     BracketRule.CONTROL_ALL_OPPONENTS: ((1, 2, 3), ()),
     BracketRule.CONTROL_SOME_OPPONENTS: ((1, 2), (3,)),
     BracketRule.EXTRA_TURN_CARDS: ((1, 2, 3), ()),
@@ -774,7 +774,7 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
             elif sure_cards + commander_cards > 2:
                 rules.append(BracketRule.THREE_CARD_COMBO_WITH_COMMANDER)
             else:
-                rules.append(BracketRule.ARGUABLE_TWO_CARD_COMBO)
+                rules.append(BracketRule.CONTEXTUAL_TWO_CARD_COMBO)
         if relevant and not board_pieces:
             rules.append(BracketRule.WIN_FROM_HAND_WITH_PREREQUISITES if variant.notable_prerequisites else BracketRule.WIN_FROM_HAND)
         elif relevant and len(board_pieces) == 1 and board_pieces[0].quantity == 1 and ZoneLocation.BATTLEFIELD in board_pieces[0].zone_locations:

@@ -348,8 +348,8 @@ class EstimateBracketTests(TestCase):
             ('two cards from hand', {'cards': [(one, 1, False), (two, 1, False)], 'zone_locations': ZoneLocation.HAND}, [BracketRule.TWO_CARD_COMBO, BracketRule.WIN_FROM_HAND]),
             ('three cards from hand', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'zone_locations': ZoneLocation.HAND + ZoneLocation.GRAVEYARD}, [BracketRule.WIN_FROM_HAND]),
             ('three cards from hand with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'zone_locations': ZoneLocation.HAND, 'notable_prerequisites': 'x'}, [BracketRule.WIN_FROM_HAND_WITH_PREREQUISITES]),
-            ('two cards with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False)], 'notable_prerequisites': 'x'}, [BracketRule.ARGUABLE_TWO_CARD_COMBO]),
-            ('two contextual cards', {'cards': [(one, 1, False), (two, 1, False)], 'feature_status': Feature.Status.CONTEXTUAL}, [BracketRule.ARGUABLE_TWO_CARD_COMBO]),
+            ('two cards with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False)], 'notable_prerequisites': 'x'}, [BracketRule.CONTEXTUAL_TWO_CARD_COMBO]),
+            ('two contextual cards', {'cards': [(one, 1, False), (two, 1, False)], 'feature_status': Feature.Status.CONTEXTUAL}, [BracketRule.CONTEXTUAL_TWO_CARD_COMBO]),
             ('three cards', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)]}, []),
             ('two cards and a possible commander', {'cards': [(one, 1, False), (two, 1, False), (commander, 1, False)]}, [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER]),
             ('two cards and a card that must be the commander', {'cards': [(one, 1, False), (two, 1, False), (commander, 1, True)]}, [BracketRule.TWO_CARD_COMBO]),
@@ -426,7 +426,7 @@ class EstimateBracketTests(TestCase):
         game_changer = self._card(3, game_changer=True, game_changer_categories=['disruption'])
         variant, recipe = self._make_recipe(cards=[(one, 1, False), (two, 1, False)], feature_status=Feature.Status.CONTEXTUAL, feature_name='Lock')
         result = estimate_bracket(cards={one: 1, two: 1, game_changer: 1}, commanders=None, included_variants=[(variant, recipe)])
-        self.assertEqual(self._rules(result), [BracketRule.ARGUABLE_TWO_CARD_COMBO, BracketRule.GAME_CHANGERS, BracketRule.LOCK])
+        self.assertEqual(self._rules(result), [BracketRule.CONTEXTUAL_TWO_CARD_COMBO, BracketRule.GAME_CHANGERS, BracketRule.LOCK])
         self.assertEqual(self._verdicts(result), [BracketVerdict.NOT_ALLOWED, BracketVerdict.NOT_ALLOWED, BracketVerdict.JUDGEMENT_CALL, BracketVerdict.ALLOWED, BracketVerdict.ALLOWED])
         self.assertEqual(result.bracket, 3)
 

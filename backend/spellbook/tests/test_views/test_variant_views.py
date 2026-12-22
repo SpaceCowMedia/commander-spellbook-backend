@@ -1,3 +1,4 @@
+import itertools
 import json
 import random
 from unittest.mock import patch
@@ -1481,6 +1482,22 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
                 rated = [salt for salt in salts if salt is not None]
                 self.assertGreater(len(rated), 1)
                 self.assertEqual(salts, rated + [None] * (len(salts) - len(rated)))
+                self.assertEqual(rated, sorted(rated, reverse=descending))
+
+    def test_variants_list_view_ordering_by_bracket(self):
+        variants = list[Variant](Variant.objects.all())
+        for variant, bracket in zip(variants, itertools.cycle((3, None, 1, 5, 4))):
+            variant.bracket = bracket
+        self.bulk_serialize_variants(q=variants, extra_fields=['bracket'])
+        for order, descending in (('bracket', False), ('-bracket', True)):
+            with self.subTest(f'order by {order}'):
+                response = self.client.get(reverse('variants-list'), data={'ordering': order}, follow=True)
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                brackets = [v.bracket for v in json.loads(response.content, object_hook=json_to_python_lambda).results]
+                rated = [bracket for bracket in brackets if bracket is not None]
+                self.assertGreater(len(rated), 1)
+                self.assertLess(len(rated), len(brackets))
+                self.assertEqual(brackets, rated + [None] * (len(brackets) - len(rated)))
                 self.assertEqual(rated, sorted(rated, reverse=descending))
 
     def test_variants_list_view_grouping_by_combo(self):

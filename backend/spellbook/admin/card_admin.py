@@ -78,7 +78,6 @@ class CardAdmin(SpellbookModelAdmin):
         ('Spellbook', {'fields': [
             'name',
             'number',
-            'repeatable_extra_turn',
         ]}),
         ('Scryfall', {
             'fields': [
@@ -111,7 +110,6 @@ class CardAdmin(SpellbookModelAdmin):
         'tutor',
         'mass_land_denial',
         'extra_turn',
-        'repeatable_extra_turn',
     ]
     search_fields = [
         '=number',

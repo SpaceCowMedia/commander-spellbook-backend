@@ -73,7 +73,6 @@ class CardDetailSerializer(CardSerializer):
             'tutor',
             'mass_land_denial',
             'extra_turn',
-            'repeatable_extra_turn',
             'features',
             'legalities',
             'prices',

@@ -3,7 +3,7 @@
 import spellbook.models.fields
 import spellbook.parsers.lark_validator
 import spellbook.parsers.safe_regex
-from django.db import migrations, models
+from django.db import connection, migrations, models
 from django.db.models import Case, Value, When
 from spellbook.migrations._utils import LockTables
 
@@ -53,11 +53,6 @@ class Migration(migrations.Migration):
             field=spellbook.models.fields.KeywordsField(default=list, help_text='Categories of the official Game Changer card list this card is in, such as fastmana', verbose_name='game changer categories of card'),
         ),
         migrations.AddField(
-            model_name='card',
-            name='repeatable_extra_turn',
-            field=models.BooleanField(default=False, help_text='Whether this card takes an extra turn every time it is used, which counts it as two extra turn cards for the brackets. Set by editors, never by Scryfall.', verbose_name='repeatable extra turn card'),
-        ),
-        migrations.AddField(
             model_name='variant',
             name='bracket_reasons',
             field=models.JSONField(default=list, editable=False, help_text='The bracket rules the variant triggers, each with the brackets it rules out and those it leaves to a judgement call'),
@@ -72,4 +67,22 @@ class Migration(migrations.Migration):
             name='scryfall_query',
             field=models.CharField(blank=True, help_text='Variables supported: mv, manavalue, power, pow, toughness, tou, pt, powtou, loyalty, loy, c, color, id, identity, produces, has, t, type, keyword, kw, is, o, oracle, function, otag, oracletag, oracleid, gc, gamechanger, m, mana, devotion.\nOperators supported: =, !=, <, >, <=, >=, :.\nYou can compose a "and"/"or" expression made of "and"/"or" expressions, like "(c:W or c:U) and (t:creature or t:artifact)".\nYou can also omit parentheses when not necessary, like "(c:W or c:U) t:creature".\nCard names are only supported if wrapped in double quotes and preceded by an exclamation mark (!) in order to match the exact name, like !"Lightning Bolt".\nYou can negate any expression by prepending a dash (-), like "-t:creature".\nA regular expression must be at most 256 characters long, and may not repeat a group\nthat repeats or chooses within itself, since that can take exponential time to match.\nMore info at: https://scryfall.com/docs/syntax.\n', max_length=1024, null=True, validators=[spellbook.parsers.lark_validator.LarkGrammarValidator('%import common.WS -> _WS\n%import common.SIGNED_INT -> INTEGER\n\n?start : expression\n\n?expression : term | expression OR term -> or_expression\n\n?term : factor | term (AND | _WS) factor -> and_expression\n\n?factor : matcher | group\n\n?matcher: value | NEGATION_OPERATOR value -> negation\n\ngroup : LPAREN expression RPAREN\n    | NEGATION_OPERATOR LPAREN expression RPAREN -> negated_group\n\n?value: exact_name | pair\n\nexact_name : "!" LONG_LITERAL\n\n?pair : COMPARABLE_STRING_VARIABLE COMPARISON_OPERATOR string_value -> comparable_string_pair\n    | NUMERIC_VARIABLE COMPARISON_OPERATOR numeric_value -> numeric_pair\n    | MANA_VARIABLE COMPARISON_OPERATOR mana_value -> mana_pair\n    | UNCOMPARABLE_STRING_VARIABLE ":" string_value -> uncomparable_string_pair\n\n?string_value : SHORT_LITERAL | LONG_LITERAL | REGEX_VALUE\n\n?numeric_value : INTEGER | NUMERIC_VARIABLE\n\n?mana_value : INTEGER | mana_expression\n\nmana_expression : MANA_SYMBOL+\n\nLONG_LITERAL.10 : /"[^"]+"/\n\nOR.9 : " OR " | " or "\n\nAND.9 : " AND " | " and " | " && "\n\nLPAREN.9 : "("\n\nRPAREN.9 : ")"\n\nSHORT_LITERAL.-1 : /[^\\/\\s:<>!="()][^\\s:<>!="()]*/\n\nREGEX_VALUE : /\\/(?:\\\\\\/|[^\\/])+\\//\n\nNEGATION_OPERATOR : "-"\n\n        MANA_SYMBOL.5 : /\\{(?:C\\/[WUBRG]|[WUBRG](?:\\/P)?|[0-9CPXYZS∞]|[1-9][0-9]{1,2}|(?:2\\/[WUBRG]|W\\/U|W\\/B|U\\/B|U\\/R|B\\/R|B\\/G|R\\/G|R\\/W|G\\/W|G\\/U)(?:\\/P)?)\\}/\n        COMPARISON_OPERATOR : "=" | "!=" | "<" | ">" | "<=" | ">=" | ":"\n        NUMERIC_VARIABLE.4 : "mv" | "manavalue" | "power" | "pow" | "toughness" | "tou" | "pt" | "powtou" | "loyalty" | "loy"\n        MANA_VARIABLE.3 : "m" | "mana" | "devotion"\n        COMPARABLE_STRING_VARIABLE.2 : "c" | "color" | "id" | "identity" | "produces"\n        UNCOMPARABLE_STRING_VARIABLE.1 : "has" | "t" | "type" | "keyword" | "kw" | "is" | "o" | "oracle" | "function" | "otag" | "oracletag" | "oracleid" | "gc" | "gamechanger"\n    '), spellbook.parsers.safe_regex.validate_query_regexes], verbose_name='Scryfall query'),
         ),
+        *([
+            migrations.AddIndex(
+                model_name='variant',
+                index=models.Index(models.OrderBy(models.F('popularity'), nulls_last=True), models.OrderBy(models.F('identity_count')), models.OrderBy(models.F('card_count')), models.OrderBy(models.F('created'), descending=True), models.F('id'), name='variant_pop_asc_ordering_idx'),
+            ),
+            migrations.AddIndex(
+                model_name='variant',
+                index=models.Index(models.OrderBy(models.F('salt'), nulls_last=True), models.OrderBy(models.F('popularity'), descending=True, nulls_last=True), models.OrderBy(models.F('identity_count')), models.OrderBy(models.F('card_count')), models.OrderBy(models.F('created'), descending=True), models.F('id'), name='variant_salt_asc_ordering_idx'),
+            ),
+            migrations.AddIndex(
+                model_name='variant',
+                index=models.Index(models.OrderBy(models.F('bracket'), nulls_last=True), models.OrderBy(models.F('popularity'), descending=True, nulls_last=True), models.OrderBy(models.F('identity_count')), models.OrderBy(models.F('card_count')), models.OrderBy(models.F('created'), descending=True), models.F('id'), name='variant_br_ordering_idx'),
+            ),
+            migrations.AddIndex(
+                model_name='variant',
+                index=models.Index(models.OrderBy(models.F('bracket'), descending=True, nulls_last=True), models.OrderBy(models.F('popularity'), descending=True, nulls_last=True), models.OrderBy(models.F('identity_count')), models.OrderBy(models.F('card_count')), models.OrderBy(models.F('created'), descending=True), models.F('id'), name='variant_br_desc_ordering_idx'),
+            ),
+        ] if connection.vendor == 'postgresql' else []),
     ]

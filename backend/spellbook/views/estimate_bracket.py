@@ -41,7 +41,6 @@ class EstimateBracketView(DecklistAPIView):
         'game_changer_categories',
         'legal_commander',
         'mass_land_denial',
-        'repeatable_extra_turn',
         'type_line'
     )
     parameters = [

@@ -221,6 +221,10 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
             models.Index(*('card_count',) + DEFAULT_VIEW_ORDERING, name='variant_cc_view_ordering_idx'),
             models.Index(*('result_count',) + DEFAULT_VIEW_ORDERING, name='variant_rc_view_ordering_idx'),
             models.Index(models.F('salt').desc(nulls_last=True), *DEFAULT_VIEW_ORDERING, name='variant_salt_ordering_idx'),
+            models.Index(models.F('popularity').asc(nulls_last=True), *DEFAULT_VIEW_ORDERING[1:], name='variant_pop_asc_ordering_idx'),
+            models.Index(models.F('salt').asc(nulls_last=True), *DEFAULT_VIEW_ORDERING, name='variant_salt_asc_ordering_idx'),
+            models.Index(models.F('bracket').asc(nulls_last=True), *DEFAULT_VIEW_ORDERING, name='variant_br_ordering_idx'),
+            models.Index(models.F('bracket').desc(nulls_last=True), *DEFAULT_VIEW_ORDERING, name='variant_br_desc_ordering_idx'),
         ] if connection.vendor == 'postgresql' else []) + case_insensitive_trigram_indexes(
             'variant',
             'description',
@@ -570,7 +574,7 @@ class BracketReason:
 
 def bracket_verdicts(reasons: Iterable[tuple[Iterable[int], Iterable[int]]]) -> dict[int, BracketVerdict]:
     '''The verdict of each bracket: the worst one any reason, given as the brackets it rules out and those it leaves to a judgement call, gives it.'''
-    verdicts = dict.fromkeys(BRACKETS, BracketVerdict.ALLOWED)
+    verdicts: dict[int, BracketVerdict] = dict.fromkeys(BRACKETS, BracketVerdict.ALLOWED)
     for not_allowed, judgement_call in reasons:
         for bracket in judgement_call:
             if verdicts[bracket] == BracketVerdict.ALLOWED:
@@ -792,8 +796,8 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
     fast_mana_game_changers = [card for card in game_changers if 'fastmana' in card.game_changer_categories]
     game_changer_count = sum(cards[card] for card in game_changers)
     fast_mana_game_changer_count = sum(cards[card] for card in fast_mana_game_changers)
-    # a planeswalker reaches mass land denial or extra turns only through an ultimate, unless an editor says it repeats them
-    extra_turn_cards = [card for card in cards if card.repeatable_extra_turn or card.extra_turn and not is_planeswalker(card)]
+    # a planeswalker reaches mass land denial or extra turns only through an ultimate
+    extra_turn_cards = [card for card in cards if card.extra_turn and not is_planeswalker(card)]
     for rule, triggering_cards in (
         (BracketRule.BANNED_CARDS, [card for card in cards if not card.legal_commander]),
         (BracketRule.MASS_LAND_DENIAL, [card for card in cards if card.mass_land_denial and not is_planeswalker(card)]),
@@ -803,8 +807,8 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
         (BracketRule.GAME_CHANGERS, game_changers if game_changer_count <= 3 and not fast_mana_game_changers else []),
         (BracketRule.TOO_MANY_FAST_MANA_GAME_CHANGERS, fast_mana_game_changers if fast_mana_game_changer_count >= 4 else []),
         (BracketRule.FAST_MANA_GAME_CHANGERS, fast_mana_game_changers if fast_mana_game_changer_count <= 3 else []),
-        (BracketRule.EXTRA_TURN_CARDS, extra_turn_cards if sum(cards[card] * (2 if card.repeatable_extra_turn else 1) for card in extra_turn_cards) >= 2 else []),
-        (BracketRule.PLANESWALKER_EXTRA_TURNS, [card for card in cards if card.extra_turn and not card.repeatable_extra_turn and is_planeswalker(card)]),
+        (BracketRule.EXTRA_TURN_CARDS, extra_turn_cards if sum(cards[card] for card in extra_turn_cards) >= 2 else []),
+        (BracketRule.PLANESWALKER_EXTRA_TURNS, [card for card in cards if card.extra_turn and is_planeswalker(card)]),
     ):
         if triggering_cards:
             reason_cards[rule] = [card.name for card in triggering_cards]

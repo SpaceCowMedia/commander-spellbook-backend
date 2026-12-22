@@ -146,6 +146,7 @@ class VariantViewSet(viewsets.ReadOnlyModelViewSet):
         'result_count',
         'card_count',
         'variant_count',
+        'bracket',
         'created',
         'updated',
         '?'

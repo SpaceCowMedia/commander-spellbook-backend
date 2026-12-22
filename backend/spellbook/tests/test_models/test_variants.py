@@ -317,12 +317,10 @@ class EstimateBracketTests(TestCase):
 
     def test_extra_turn_cards(self):
         extra_turn = self._card(1, type_line='Sorcery', extra_turn=True)
-        repeatable = self._card(2, type_line='Artifact', repeatable_extra_turn=True)
-        planeswalker = self._card(3, type_line='Legendary Planeswalker — Ral', extra_turn=True)
+        planeswalker = self._card(2, type_line='Legendary Planeswalker — Ral', extra_turn=True)
         for cards, rules, verdicts in (
             ({extra_turn: 1}, [], [BracketVerdict.ALLOWED] * 5),
             ({extra_turn: 2}, [BracketRule.EXTRA_TURN_CARDS], [BracketVerdict.NOT_ALLOWED] * 3 + [BracketVerdict.ALLOWED] * 2),
-            ({repeatable: 1}, [BracketRule.EXTRA_TURN_CARDS], [BracketVerdict.NOT_ALLOWED] * 3 + [BracketVerdict.ALLOWED] * 2),
             ({planeswalker: 1}, [BracketRule.PLANESWALKER_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
             ({extra_turn: 1, planeswalker: 1}, [BracketRule.PLANESWALKER_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
         ):

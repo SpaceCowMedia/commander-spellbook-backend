@@ -228,14 +228,13 @@ class UnplayableCardTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(updated.type_line, 'Creature — Squirrel')
         self.assertEqual(updated.oracle_id, oracle_id)
 
-    def test_game_changer_categories_follow_scryfall_and_the_repeatable_extra_turns_of_editors_stay(self):
+    def test_game_changer_categories_follow_scryfall(self):
         oracle_id = uuid.uuid4()
-        mox = curated_card(name='Test Mox', oracle_id=oracle_id, type_line='Artifact', repeatable_extra_turn=True)
+        mox = curated_card(name='Test Mox', oracle_id=oracle_id, type_line='Artifact')
         published = bulk_card('Test Mox', str(oracle_id), type_line='Artifact', game_changer=True, game_changer_category='fastmana')
         to_save, _, _ = self.sync(published)
         updated = next(card for card in to_save if card.pk == mox.pk)
         self.assertEqual(updated.game_changer_categories, ['fastmana'])
-        self.assertTrue(updated.repeatable_extra_turn)
         published = bulk_card('Test Mox', str(oracle_id), type_line='Artifact', game_changer=False)
         to_save, _, _ = self.sync(published)
         self.assertEqual(next(card for card in to_save if card.pk == mox.pk).game_changer_categories, [])

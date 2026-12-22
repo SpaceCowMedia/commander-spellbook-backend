@@ -80,6 +80,7 @@ class Card(NamedModel, Playable, PreSaveModelMixin, ScryfallLinkMixin):
             'latest_printing_date',
             'reprinted',
             'game_changer',
+            'game_changer_categories',
             'tutor',
             'mass_land_denial',
             'extra_turn',
@@ -133,6 +134,8 @@ class Card(NamedModel, Playable, PreSaveModelMixin, ScryfallLinkMixin):
         ),
     )
     game_changer = models.BooleanField(default=False, help_text='Whether this card is in the official Game Changer card list', verbose_name='game changer card')
+    game_changer_categories = KeywordsField(help_text='Categories of the official Game Changer card list this card is in, such as fastmana', verbose_name='game changer categories of card')
+    repeatable_extra_turn = models.BooleanField(default=False, help_text='Whether this card takes an extra turn every time it is used, which counts it as two extra turn cards for the brackets. Set by editors, never by Scryfall.', verbose_name='repeatable extra turn card')
     image_uri_front_png = models.URLField(blank=True, null=True, help_text=IMAGE_URI_HELP_TEXT, verbose_name='image URI of the front of the card in full size, not for hotlinking')
     image_uri_front_large = models.URLField(blank=True, null=True, help_text=IMAGE_URI_HELP_TEXT, verbose_name='image URI of the front of the card in large size')
     image_uri_front_normal = models.URLField(blank=True, null=True, help_text=IMAGE_URI_HELP_TEXT, verbose_name='image URI of the front of the card in normal size')

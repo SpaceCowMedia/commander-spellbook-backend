@@ -6,7 +6,7 @@ from ..regexs import MANA_SYMBOL
 COMPARISON_OPERATORS = ['=', '!=', '<', '>', '<=', '>=', ':']
 NUMERIC_VARIABLES = ['mv', 'manavalue', 'power', 'pow', 'toughness', 'tou', 'pt', 'powtou', 'loyalty', 'loy']
 STRING_COMPARABLE_VARIABLES = ['c', 'color', 'id', 'identity', 'produces']
-STRING_UNCOMPARABLE_VARIABLES = ['has', 't', 'type', 'keyword', 'kw', 'is', 'o', 'oracle', 'function', 'otag', 'oracletag', 'oracleid']
+STRING_UNCOMPARABLE_VARIABLES = ['has', 't', 'type', 'keyword', 'kw', 'is', 'o', 'oracle', 'function', 'otag', 'oracletag', 'oracleid', 'gc', 'gamechanger']
 MANA_COMPARABLE_VARIABLES = ['m', 'mana', 'devotion']
 
 VARIABLES_SUPPORTED = [

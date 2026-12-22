@@ -30,7 +30,6 @@ class VariantTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(v.status, Variant.Status.NEW)
         self.assertIn('{U}{U}', v.mana_needed)
         self.assertIn('{R}{R}', v.mana_needed)
-        self.assertEqual(v.is_mana_needed_an_accurate_minimum, False)
         self.assertIn('Some easy requisites.', v.easy_prerequisites)
         self.assertIn('Some notable requisites.', v.notable_prerequisites)
         self.assertIn('2', v.description)
@@ -172,7 +171,7 @@ class VariantTests(SpellbookTestCaseWithSeeding):
 
 class EstimateBracketTests(TestCase):
     def _make_recipe(self, cards=(), templates=(), notable_prerequisites=''):
-        variant = Variant(notable_prerequisites=notable_prerequisites, mana_value_needed=0, is_mana_needed_an_accurate_minimum=True)
+        variant = Variant(notable_prerequisites=notable_prerequisites, mana_value_needed=0)
         civs = [
             (CardInVariant(card=card, quantity=quantity, zone_locations=ZoneLocation.BATTLEFIELD, must_be_commander=must_be_commander), card)
             for card, quantity, must_be_commander in cards

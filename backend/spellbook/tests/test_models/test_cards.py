@@ -185,10 +185,10 @@ class FeatureOfCardTests(SpellbookTestCaseWithSeeding):
                         self.feature_of_card(**{field: f'Use {reference}.'}).full_clean()
                     self.assertIn(f'A card feature cannot reference features, since it needs none: {reference}.', raised.exception.message_dict[field])
 
-    def test_an_inaccurate_minimum_needs_mana(self):
-        with self.assertRaises(ValidationError):
-            self.feature_of_card(notes='{1}', is_mana_needed_an_accurate_minimum=False).full_clean()
-        self.feature_of_card(mana_needed='{4}{B} at most', is_mana_needed_an_accurate_minimum=False).full_clean()
+    def test_mana_needed_can_be_any_text(self):
+        for mana_needed in ('{4}{B} at most', 'Enough mana to cast it each turn'):
+            with self.subTest(mana_needed=mana_needed):
+                self.feature_of_card(mana_needed=mana_needed).full_clean()
 
 
 class IsCommanderTests(TestCase):

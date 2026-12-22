@@ -18,7 +18,7 @@ from .template import Template
 from .feature import Feature
 from .ingredient import OrderedIngredient, ZoneLocation
 from .combo import Combo
-from .utils import CardType, mana_value, merge_color_identities, case_insensitive_trigram_indexes
+from .utils import MANA_COST_PATTERN, CardType, mana_value, merge_color_identities, case_insensitive_trigram_indexes
 
 
 _INFINITE_TURNS_REGEX = r'(?:near-)?infinite (?:extra )?turns?'
@@ -562,8 +562,7 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
             speed = 2
         else:
             speed = 1
-        speed_confidence = variant.is_mana_needed_an_accurate_minimum
-        if not speed_confidence:
+        if variant.mana_needed and not MANA_COST_PATTERN.fullmatch(variant.mana_needed):
             speed += 1
         lock = any(
             'lock' in feature.name.lower()

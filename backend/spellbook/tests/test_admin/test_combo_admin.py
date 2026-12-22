@@ -35,7 +35,6 @@ class ComboAdminTestCase(SpellbookTestCaseWithSeeding):
         '''Build the data of a submitted combo add/change form, requiring the given cards.'''
         payload: dict = {
             'mana_needed': '',
-            'is_mana_needed_an_accurate_minimum': 'on',
             'easy_prerequisites': '',
             'notable_prerequisites': '',
             'status': Combo.Status.DRAFT,
@@ -185,7 +184,6 @@ class ComboAdminAttributesWidgetTests(ComboAdminTestCase):
             with self.subTest(field=field):
                 self.assertNotIn(f'class="column-{field}', content)
                 self.assertIn(f'name="featureproducedincombo_set-0-{field}"', editor[0])
-        self.assertIn('<input type="checkbox" name="featureproducedincombo_set-0-is_mana_needed_an_accurate_minimum"', editor[0])
         self.assertIn('<textarea name="featureproducedincombo_set-0-description"', editor[0])
 
     def test_the_editor_tells_that_a_produced_feature_overrides_texts_and_attribute_texts(self):
@@ -219,7 +217,6 @@ class ComboAdminAttributesWidgetTests(ComboAdminTestCase):
         response = self.client.post(self.add_url(), data=self.combo_payload(cards=[self.c1_id], **{
             'featureproducedincombo_set-TOTAL_FORMS': '1',
             'featureproducedincombo_set-0-feature': '',
-            'featureproducedincombo_set-0-is_mana_needed_an_accurate_minimum': 'on',
             'featureproducedincombo_set-0-attribute_texts': '{}',
         }))
         self.assertEqual(response.status_code, 302)
@@ -259,7 +256,6 @@ class ComboAdminAttributesWidgetTests(ComboAdminTestCase):
         payload.update({
             'featureproducedincombo_set-TOTAL_FORMS': '1',
             'featureproducedincombo_set-0-feature': str(self.f1_id),
-            'featureproducedincombo_set-0-is_mana_needed_an_accurate_minimum': 'on',
             'featureproducedincombo_set-0-attribute_texts': json.dumps(attributes),
         })
         return self.client.post(self.add_url(), data=payload)
@@ -387,6 +383,14 @@ class ComboAdminReferencesTests(ComboAdminTestCase):
     def test_a_reference_to_a_feature_not_required_is_rejected(self):
         self.assertRejected(self.payload_requiring([], description='Activate [[FB]].'), '[[FB]]')
 
+    def test_mana_needed_can_start_with_a_reference(self):
+        FeatureAttribute.objects.create(name='each-turn-cost')
+        self.assertSaved(self.payload_requiring([self.f2_id], mana_needed='[[FB@each-turn-cost]][[FB@mana_needed]] each turn'))
+
+    def test_a_reference_in_mana_needed_to_a_feature_not_required_is_rejected(self):
+        FeatureAttribute.objects.create(name='each-turn-cost')
+        self.assertRejected(self.payload_requiring([], mana_needed='[[FB@each-turn-cost]]'), '[[FB@each-turn-cost]]')
+
     def test_names_are_matched_exactly(self):
         self.assertRejected(self.payload_requiring([self.f2_id], description='Activate [[fb]].'), '[[fb]]')
 
@@ -423,7 +427,6 @@ class ComboAdminReferencesTests(ComboAdminTestCase):
         payload.update({
             'featureproducedincombo_set-TOTAL_FORMS': '1',
             'featureproducedincombo_set-0-feature': str(self.f4_id),
-            'featureproducedincombo_set-0-is_mana_needed_an_accurate_minimum': 'on',
             **{f'featureproducedincombo_set-0-{field}': value for field, value in fields.items()},
         })
         return payload
@@ -673,7 +676,7 @@ class ComboAdminDuplicateConfirmationTests(ComboAdminTestCase):
 
     def test_a_duplicate_combo_with_invalid_data_shows_the_form_with_its_errors(self):
         combo_count = Combo.objects.count()
-        payload = self.combo_payload(cards=[self.c5_id, self.c6_id], mana_needed='not a mana cost')
+        payload = self.combo_payload(cards=[self.c5_id, self.c6_id], mana_needed='{J}')
         response = self.client.post(self.add_url(), data=payload)
         self.assertEqual(response.status_code, 200)
         self.assertTemplateNotUsed(response, 'admin/spellbook/combo/duplicate_confirmation.html')
@@ -694,7 +697,7 @@ class ComboAdminDuplicateConfirmationTests(ComboAdminTestCase):
         response = self.client.post(self.change_url(self.b5_id), data=self.combo_payload(
             cards=[self.c7_id],
             card_ids_to_update=card_ids,
-            mana_needed='not a mana cost',
+            mana_needed='{J}',
             _saveasnew='Save as new',
         ))
         self.assertEqual(response.status_code, 200)

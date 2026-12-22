@@ -284,6 +284,30 @@ class TestMergeManaCosts(TestCase):
         self.assertEqual(merge_mana_costs([' {1} each turn. ', '{w} ']), '{W} plus {1} each turn')
         self.assertEqual(merge_mana_costs(['{1} each turn . ', '{w}.']), '{W} plus {1} each turn')
 
+    def test_costs_followed_by_the_same_text_are_summed(self):
+        self.assertEqual(merge_mana_costs(['{2}{R} each turn', '{1}{R}{W} each turn', '{1} each turn']), '{4}{R}{R}{W} each turn')
+        self.assertEqual(merge_mana_costs(['{2}{U} each turn', '{R}', '{1} each turn']), '{R} plus {3}{U} each turn')
+
+    def test_the_text_after_a_cost_is_compared_ignoring_case_spacing_and_a_final_period(self):
+        self.assertEqual(merge_mana_costs(['{1} Each  turn', '{U} each turn.']), '{1}{U} Each turn')
+
+    def test_texts_keep_the_order_they_first_appear_in(self):
+        self.assertEqual(merge_mana_costs(['{1} at most', '{2} each turn', '{U} at most']), '{1}{U} at most plus {2} each turn')
+
+    def test_a_text_keeps_the_spacing_after_its_cost(self):
+        self.assertEqual(merge_mana_costs(['{10}{U}, reduced by delve', '{W}']), '{W} plus {10}{U}, reduced by delve')
+        self.assertEqual(merge_mana_costs(['each turn', '{1} each turn']), '{1} each turn')
+
+    def test_a_zero_cost_adds_nothing(self):
+        self.assertEqual(merge_mana_costs(['{0}', '{1} each turn']), '{1} each turn')
+        self.assertEqual(merge_mana_costs(['{0} each turn', '{1} each turn']), '{1} each turn')
+
+    def test_a_text_whose_costs_sum_to_nothing_keeps_its_zero(self):
+        self.assertEqual(merge_mana_costs(['{0} each turn', '{0} each turn']), '{0} each turn')
+
+    def test_the_same_text_without_a_cost_is_written_once(self):
+        self.assertEqual(merge_mana_costs(['commander tax', '{W}', 'Commander tax.']), '{W} plus commander tax')
+
 
 class TestMergeIdentities(TestCase):
     def test_merge_color_identities(self):

@@ -10,7 +10,7 @@ from .card import Card
 from .template import Template
 from .variant import Variant
 from .ingredient import OrderedIngredient
-from .validators import TEXT_VALIDATORS, MANA_VALIDATOR, SCRYFALL_QUERY_HELP, SCRYFALL_QUERY_VALIDATORS, NAME_VALIDATORS, FEATURE_NAME_VALIDATORS, NOT_URL_VALIDATOR
+from .validators import TEXT_VALIDATORS, SCRYFALL_QUERY_HELP, SCRYFALL_QUERY_VALIDATORS, NAME_VALIDATORS, FEATURE_NAME_VALIDATORS, NOT_URL_VALIDATOR
 from .scryfall import SCRYFALL_MAX_QUERY_LENGTH
 from .utils import id_from_cards_and_templates_ids, simplify_card_name_on_database, simplify_card_name_with_spaces_on_database, strip_accents
 
@@ -20,7 +20,7 @@ class VariantSuggestion(Recipe, Suggestion):
     max_templates = 5
     max_features = 100
 
-    mana_needed = models.CharField(blank=True, max_length=MAX_MANA_NEEDED_LENGTH, help_text='Mana needed for this combo. Use the {1}{W}{U}{B}{R}{G}{B/P}... format.', validators=[MANA_VALIDATOR, *TEXT_VALIDATORS])
+    mana_needed = models.CharField(blank=True, max_length=MAX_MANA_NEEDED_LENGTH, help_text='Mana needed for this combo, in the {1}{W}{U}{B}{R}{G}{B/P}... format, followed by any text.', validators=TEXT_VALIDATORS)
     easy_prerequisites = models.TextField(blank=True, help_text='Prerequisites that usually do not require particular cards.', validators=TEXT_VALIDATORS)
     notable_prerequisites = models.TextField(blank=True, help_text='Prerequisites that usually require particular cards.', validators=TEXT_VALIDATORS)
     description = models.TextField(blank=False, help_text='Long description, in steps', validators=TEXT_VALIDATORS)

@@ -115,83 +115,96 @@ def join_with_conjunction(strings: Iterable[str], conjunction: str = 'and') -> s
             return f'{', '.join(strings[:-1])} {conjunction} {strings[-1]}'
 
 
+def format_mana_cost(costs: dict[str, int]) -> str:
+    '''Writes the symbols counted in a mana cost in their canonical order, the numbered generic ones summed under '1'.'''
+    costs = dict(costs)
+    cost_string = ''
+
+    def process_symbol(symbol: str):
+        nonlocal cost_string
+        if symbol in costs:
+            cost_string += f'{{{symbol}}}' * costs[symbol]
+            del costs[symbol]
+
+    # Specification: https://www.reddit.com/r/custommagic/comments/1nhtr3w/guide_for_formatting_mana_costs/
+    # Variable generic mana symbols
+    for symbol in 'XYZ':
+        process_symbol(symbol)
+    # Numbered generic mana symbols, merged into a single symbol; {0} contributes nothing
+    if '1' in costs:
+        count = costs['1']
+        del costs['1']
+        if count > 0:
+            cost_string += f'{{{count}}}'
+    # Group symbols by their leftmost half
+    grouped_symbols = defaultdict[str, list[str]](list)
+    for symbol in costs.keys():
+        key = symbol.split('/')[0]
+        grouped_symbols[key].append(symbol)
+    # Numbered colorless hybrid mana symbols
+    symbols = grouped_symbols.pop('2', [])
+    for symbol in sort_by_identity(symbols, lambda s: s[-1]):
+        process_symbol(symbol)
+    # Colorless mana symbols
+    symbols = grouped_symbols.pop('C', [])
+    for symbol in sort_by_identity(symbols, lambda s: s[-1]):
+        process_symbol(symbol)
+    # Colored mana symbols sorted
+    identity = sort_color_identity_set(COLORS.intersection(grouped_symbols))
+    for color in identity:
+        # Group by color
+        symbols = grouped_symbols.pop(color, [])
+        hybrid = list[str]()
+        non_hybrid = list[str]()
+        # Separate hybrid and non-hybrid symbols
+        for symbol in symbols:
+            symbol_colors = COLORS.intersection(symbol)
+            match len(symbol_colors):
+                case 1:
+                    non_hybrid.append(symbol)
+                case _:
+                    hybrid.append(symbol)
+        # Re-arrange such that normal mana precedes phyrexian mana
+        non_hybrid.sort(key=lambda s: (len(s), s))
+        # Colored mana precedes hybrid mana
+        for symbol in non_hybrid:
+            process_symbol(symbol)
+        # Re-arrange such that normal mana precedes phyrexian mana
+        hybrid.sort(key=lambda s: (len(s), s))
+        # Re-arrange such that the leftmost halves are sorted
+        hybrid = sort_by_identity(hybrid, lambda s: s.split('/')[1])
+        for symbol in hybrid:
+            process_symbol(symbol)
+    # Snow mana symbols and eventual weird symbols at the end
+    for symbol in sorted(costs.keys(), key=lambda s: (len(s), s)):
+        cost_string += f'{{{symbol}}}' * costs[symbol]
+    return cost_string
+
+
 def merge_mana_costs(mana_costs: Iterable[str]) -> str:
-    costs = defaultdict[str, int](int)
-    strings: list[str] = []
+    '''Sums the mana costs followed by the same text: "{1} each turn" and "{2}{U} each turn" merge into
+    "{3}{U} each turn", while every other text keeps a cost of its own. Texts are compared ignoring case
+    and spacing, and written the way they first appear, along with their spacing from the cost, after the
+    pure costs. A text whose costs sum to nothing is written with {0}, unless none of them had a cost.'''
+    groups = {'': ('', defaultdict[str, int](int))}
     for mana_cost in mana_costs:
         mana_cost = sanitize_mana(mana_cost.strip().removesuffix('.').strip())
-        if MANA_COST_PATTERN.fullmatch(mana_cost):
-            for matching_symbol in MANA_SEARCH_PATTERN.findall(mana_cost):
-                match matching_symbol:
-                    case n if matching_symbol.isdigit():
-                        costs['1'] += int(n)
-                    case _:
-                        costs[matching_symbol] += 1
-        else:
-            strings.append(mana_cost)
-    if costs:
-        cost_string = ''
-
-        def process_symbol(symbol: str):
-            nonlocal cost_string
-            if symbol in costs:
-                cost_string += f'{{{symbol}}}' * costs[symbol]
-                del costs[symbol]
-
-        # Specification: https://www.reddit.com/r/custommagic/comments/1nhtr3w/guide_for_formatting_mana_costs/
-        # Variable generic mana symbols
-        for symbol in 'XYZ':
-            process_symbol(symbol)
-        # Numbered generic mana symbols, merged into a single symbol; {0} contributes nothing
-        if '1' in costs:
-            count = costs['1']
-            del costs['1']
-            if count > 0:
-                cost_string += f'{{{count}}}'
-        # Group symbols by their leftmost half
-        grouped_symbols = defaultdict[str, list[str]](list)
-        for symbol in costs.keys():
-            key = symbol.split('/')[0]
-            grouped_symbols[key].append(symbol)
-        # Numbered colorless hybrid mana symbols
-        symbols = grouped_symbols.pop('2', [])
-        for symbol in sort_by_identity(symbols, lambda s: s[-1]):
-            process_symbol(symbol)
-        # Colorless mana symbols
-        symbols = grouped_symbols.pop('C', [])
-        for symbol in sort_by_identity(symbols, lambda s: s[-1]):
-            process_symbol(symbol)
-        # Colored mana symbols sorted
-        identity = sort_color_identity_set(COLORS.intersection(grouped_symbols))
-        for color in identity:
-            # Group by color
-            symbols = grouped_symbols.pop(color, [])
-            hybrid = list[str]()
-            non_hybrid = list[str]()
-            # Separate hybrid and non-hybrid symbols
-            for symbol in symbols:
-                symbol_colors = COLORS.intersection(symbol)
-                match len(symbol_colors):
-                    case 1:
-                        non_hybrid.append(symbol)
-                    case _:
-                        hybrid.append(symbol)
-            # Re-arrange such that normal mana precedes phyrexian mana
-            non_hybrid.sort(key=lambda s: (len(s), s))
-            # Colored mana precedes hybrid mana
-            for symbol in non_hybrid:
-                process_symbol(symbol)
-            # Re-arrange such that normal mana precedes phyrexian mana
-            hybrid.sort(key=lambda s: (len(s), s))
-            # Re-arrange such that the leftmost halves are sorted
-            hybrid = sort_by_identity(hybrid, lambda s: s.split('/')[1])
-            for symbol in hybrid:
-                process_symbol(symbol)
-        # Snow mana symbols and eventual weird symbols at the end
-        for symbol in sorted(costs.keys(), key=lambda s: (len(s), s)):
-            cost_string += f'{{{symbol}}}' * costs[symbol]
-        strings.insert(0, cost_string)
-    strings = [s for s in strings if s]
+        prefix = MANA_PREFIX_PATTERN.match(mana_cost)
+        cost = prefix[0] if prefix else ''
+        after = mana_cost[len(cost):]
+        rest = ' '.join(after.split())
+        separator = '' if cost and not after[:1].isspace() else ' '
+        _, counts = groups.setdefault(rest.casefold(), (f'{separator}{rest}', defaultdict[str, int](int)))
+        for symbol in MANA_SEARCH_PATTERN.findall(cost):
+            if symbol.isdigit():
+                counts['1'] += int(symbol)
+            else:
+                counts[symbol] += 1
+    strings = [
+        string
+        for rest, counts in groups.values()
+        if (string := f'{format_mana_cost(counts) or ('{0}' if counts and rest else '')}{rest}'.strip())
+    ]
     match len(strings):
         case 2 if not any(' plus ' in s for s in strings):
             return join_with_conjunction(strings, conjunction='plus')

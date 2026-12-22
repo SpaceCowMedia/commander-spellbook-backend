@@ -11,14 +11,14 @@ from .multiset import FrozenMultiset
 from .variant_data import Data, CardInVariantRow, TemplateInVariantRow, FeatureProducedByVariantRow
 from .variant_set import VariantSet, cardid, templateid
 from .combo_graph import FeatureWithAttributes, Graph, GraphError, featureid
-from .replacements import IngredientPositions, Recipe, VariantContext, VariantSources, commanders_of
+from .replacements import IngredientPositions, Recipe, VariantContext, VariantSources, commanders_of, merge_of
 from .generation_tracking import (
     GenerationPlan, GenerationScope, plan_full_generation, plan_incremental_generation,
     compute_fingerprints, load_stored_fingerprints, store_fingerprints,
 )
 from spellbook.models import Combo, Variant, CardInVariant, TemplateInVariant
 from spellbook.models import VariantAlias, Ingredient, OrderedIngredient, FeatureProducedByVariant, VariantOfCombo, VariantIncludesCombo
-from spellbook.models import id_from_cards_and_templates_ids, merge_mana_costs, DEFAULT_BATCH_SIZE, recompute_counts
+from spellbook.models import id_from_cards_and_templates_ids, DEFAULT_BATCH_SIZE, recompute_counts
 from spellbook.models.constants import DEFAULT_CARD_LIMIT, DEFAULT_VARIANT_LIMIT, HIGHER_CARD_LIMIT, LOWER_VARIANT_LIMIT
 
 
@@ -362,12 +362,7 @@ def _restore_variant(
             context.render_ingredient(ingredient)
 
         # The variant text fields come last, in the order the combo admin form displays them
-        mana_needed = context.field_assembly('mana_needed', merge_mana_costs)
-        variant.mana_needed = mana_needed.assemble()
-        variant.is_mana_needed_an_accurate_minimum = not variant.mana_needed or all(
-            context.sources[index].is_mana_needed_an_accurate_minimum
-            for index in mana_needed.written_sources
-        )
+        variant.mana_needed = context.render_field('mana_needed', merge_of('mana_needed'))
         variant.easy_prerequisites = context.render_field('easy_prerequisites')
         variant.notable_prerequisites = context.render_field('notable_prerequisites')
         variant.description = context.render_field('description')

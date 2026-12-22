@@ -133,7 +133,7 @@ class VariantAdmin(SpellbookModelAdmin):
         ('Generated', {'fields': generated_readonly_fields}),  # type: ignore[typeddict-item]
         ('Editable', {'fields': [
             'status',
-            ('mana_needed', 'is_mana_needed_an_accurate_minimum'),
+            'mana_needed',
             'easy_prerequisites',
             'notable_prerequisites',
             'description',

@@ -1,7 +1,7 @@
 from unittest import TestCase
 from django.test import TestCase as DjangoTestCase
 from django.core.exceptions import ValidationError
-from spellbook.regexs import DOUBLE_SQUARE_BRACKET_TEXT_REGEX, MANA_REGEX, ORACLE_SYMBOL, SYMBOLS_TEXT_REGEX
+from spellbook.regexs import DOUBLE_SQUARE_BRACKET_TEXT_REGEX, ORACLE_SYMBOL, SYMBOLS_TEXT_REGEX
 from spellbook.regexs import MANA_SYMBOL, ORDINARY_CHARACTERS_REGEX, URL_REGEX
 from spellbook.models.references import ATTRIBUTE_NAME_RESERVED_CHARACTERS, CARD_STATE_KEYS, FEATURE_NAME_RESERVED_CHARACTERS, TEXT_KEYS, format_alias_reference, format_feature_reference, format_line_reference
 from spellbook.models.validators import ATTRIBUTE_NAME_VALIDATORS, FEATURE_NAME_VALIDATORS, REFERENCES_VALIDATOR, SCRYFALL_QUERY_VALIDATOR, validate_attributes
@@ -61,49 +61,6 @@ class TestValidators(TestCase):
         self.assertNotRegex('Q', regex)
         self.assertNotRegex('G/B', regex)
         self.assertNotRegex('-1', regex)
-
-    def test_mana_regex(self):
-        self.assertRegex('{W}', MANA_REGEX)
-        self.assertRegex('{U}', MANA_REGEX)
-        self.assertRegex('{B}', MANA_REGEX)
-        self.assertRegex('{R}', MANA_REGEX)
-        self.assertRegex('{G}', MANA_REGEX)
-        self.assertRegex('{C}', MANA_REGEX)
-        self.assertRegex('{P}{2}{P}', MANA_REGEX)
-        self.assertRegex('{W/P}', MANA_REGEX)
-        self.assertRegex('{U/P}', MANA_REGEX)
-        self.assertRegex('{B/P}', MANA_REGEX)
-        self.assertRegex('{R/P}', MANA_REGEX)
-        self.assertRegex('{G/P}', MANA_REGEX)
-        self.assertRegex('{W/U}', MANA_REGEX)
-        self.assertRegex('{W/B}', MANA_REGEX)
-        self.assertRegex('{U/B}', MANA_REGEX)
-        self.assertRegex('{U/R}', MANA_REGEX)
-        self.assertRegex('{B/R}', MANA_REGEX)
-        self.assertRegex('{B/G}', MANA_REGEX)
-        self.assertRegex('{R/G}', MANA_REGEX)
-        self.assertRegex('{0}', MANA_REGEX)
-        self.assertRegex('{1}', MANA_REGEX)
-        self.assertRegex('{2}', MANA_REGEX)
-        self.assertRegex('{3}', MANA_REGEX)
-        self.assertRegex('{4}', MANA_REGEX)
-        self.assertRegex('{5}', MANA_REGEX)
-        self.assertRegex('{16}', MANA_REGEX)
-        self.assertRegex('{X}', MANA_REGEX)
-        self.assertRegex('{Y}', MANA_REGEX)
-        self.assertRegex('{Z}', MANA_REGEX)
-        self.assertRegex('{S}', MANA_REGEX)
-        self.assertRegex('{W/U/P}', MANA_REGEX)
-        self.assertRegex('{W/B/P}', MANA_REGEX)
-        self.assertRegex('{U/B/P}', MANA_REGEX)
-        self.assertRegex('{U/R/P}', MANA_REGEX)
-        self.assertRegex('{B/R/P}', MANA_REGEX)
-        self.assertRegex('{B/G/P}', MANA_REGEX)
-        self.assertRegex('{R/G/P}{W}', MANA_REGEX)
-        self.assertRegex('{R/G/P}{C} and {W}', MANA_REGEX)
-        self.assertRegex('{W}{W}{U}{U} each turn.', MANA_REGEX)
-        self.assertNotRegex('[R/G/P]', MANA_REGEX)
-        self.assertNotRegex('{R} and }U}', MANA_REGEX)
 
     def test_double_square_bracket_text(self):
         self.assertRegex('[[Black Lotus]]', DOUBLE_SQUARE_BRACKET_TEXT_REGEX)

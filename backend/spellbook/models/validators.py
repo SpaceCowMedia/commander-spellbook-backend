@@ -3,7 +3,7 @@ from typing import Any, Callable
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.utils.deconstruct import deconstructible
-from ..regexs import URL_REGEX, FIRST_CAPITAL_LETTER_REGEX, FIRST_CAPITAL_LETTER_OR_DIGIT_REGEX, NO_TRAILING_PUNCTUATION_REGEX, MANA_REGEX, DOUBLE_SQUARE_BRACKET_TEXT_REGEX, SYMBOLS_TEXT_REGEX, ORDINARY_CHARACTERS_REGEX
+from ..regexs import URL_REGEX, FIRST_CAPITAL_LETTER_REGEX, FIRST_CAPITAL_LETTER_OR_DIGIT_REGEX, NO_TRAILING_PUNCTUATION_REGEX, DOUBLE_SQUARE_BRACKET_TEXT_REGEX, SYMBOLS_TEXT_REGEX, ORDINARY_CHARACTERS_REGEX
 from .references import ALIAS_REFERENCE_PATTERN, ATTRIBUTE_NAME_RESERVED_CHARACTERS, ATTRIBUTE_NAME_RESERVED_CHARACTERS_REGEX, BUILT_IN_KEYS, CARD_STATE_KEYS, FEATURE_NAME_RESERVED_CHARACTERS, FEATURE_NAME_RESERVED_CHARACTERS_REGEX, FEATURE_REFERENCE_PATTERN, LINE_REFERENCE_PATTERN, REFERENCE_PATTERN, RESERVED_CHARACTERS, RESERVED_CHARACTERS_REGEX, TEXT_KEYS, expand_aliases, feature_references, format_alias_reference, format_feature_reference, format_line_reference, key_of, referenced_line
 from ..parsers.scryfall_query_grammar import SCRYFALL_GRAMMAR, VARIABLES_SUPPORTED
 from ..parsers.lark_validator import LarkGrammarValidator
@@ -16,8 +16,6 @@ FIRST_CAPITAL_LETTER_VALIDATOR = RegexValidator(regex=FIRST_CAPITAL_LETTER_REGEX
 FIRST_CAPITAL_LETTER_OR_DIGIT_VALIDATOR = RegexValidator(regex=FIRST_CAPITAL_LETTER_OR_DIGIT_REGEX, message='Must start with a capital letter or a digit.')
 
 NO_TRAILING_PUNCTUATION_VALIDATOR = RegexValidator(regex=NO_TRAILING_PUNCTUATION_REGEX, message='Must not end with punctuation.')
-
-MANA_VALIDATOR = RegexValidator(regex=MANA_REGEX, message='Mana needed must be in the {1}{W}{U}{B}{R}{G}{B/P}... format, and must start with mana symbols, but can contain normal text later.')
 
 DOUBLE_SQUARE_BRACKET_TEXT_VALIDATOR = RegexValidator(regex=DOUBLE_SQUARE_BRACKET_TEXT_REGEX, message='Unpaired double square brackets are not allowed.')
 

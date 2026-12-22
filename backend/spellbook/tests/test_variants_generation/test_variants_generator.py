@@ -686,10 +686,6 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
                 for variant in Variant.objects.all():
                     self.assertEqual(variant.status, Variant.Status.NEW)
                     self.assertEqual(variant.mana_value, sum(variant.uses.values_list('mana_value', flat=True)))
-                    self.assertEqual(variant.is_mana_needed_an_accurate_minimum, not variant.mana_needed or all(
-                        c.is_mana_needed_an_accurate_minimum
-                        for c in variant.includes.all()
-                    ))
                     self.assertGreater(len(variant.name), 0)
                     self.assertGreater(len(variant.description), 0)
                     self.assertGreater(len(variant.comment), 0)
@@ -995,12 +991,12 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(v.easy_prerequisites, 'C\nA\nB')
         self.assertEqual(v.notable_prerequisites, 'C\nA\nB')
 
-    def generator_needing_a_card_feature(self, is_mana_needed_an_accurate_minimum: bool = True, **texts) -> Combo:
+    def generator_needing_a_card_feature(self, **texts) -> Combo:
         """A generator combo using the card whose feature carries the given texts and attributes, and
         needing that feature, so that its texts can name it. FB is contextual, so the row producing it is
         kept in the variant, and the combo produces a standalone feature of its own."""
         card = Card.objects.get(number=self.c1_id)
-        save_dictionary(card.featureofcard_set.create(feature_id=self.f2_id, zone_locations=ZoneLocation.BATTLEFIELD, is_mana_needed_an_accurate_minimum=is_mana_needed_an_accurate_minimum), texts)
+        save_dictionary(card.featureofcard_set.create(feature_id=self.f2_id, zone_locations=ZoneLocation.BATTLEFIELD), texts)
         combo = Combo.objects.create(status=Combo.Status.GENERATOR, **self.combo_fields)
         combo.cardincombo_set.create(card_id=self.c1_id, order=1, zone_locations=ZoneLocation.BATTLEFIELD)
         combo.featureneededincombo_set.create(feature_id=self.f2_id, order=1)
@@ -1041,19 +1037,23 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(v.notable_prerequisites, 'C\nA')
         self.assertEqual(v.notes, 'C\nA')
 
-    def test_the_mana_of_a_card_feature_is_added_and_left_accurate(self):
-        self.combo_fields = {'mana_needed': '{U}', 'is_mana_needed_an_accurate_minimum': True}
+    def test_the_mana_of_a_card_feature_is_added(self):
+        self.combo_fields = {'mana_needed': '{U}'}
         combo = self.generator_needing_a_card_feature(mana_needed='{U}')
         v: Variant = Variant.objects.get(of=combo)
         self.assertEqual(v.mana_needed, '{U}{U}')
-        self.assertTrue(v.is_mana_needed_an_accurate_minimum)
 
-    def test_a_card_feature_can_make_the_mana_needed_an_inaccurate_minimum(self):
-        self.combo_fields = {'mana_needed': '{U}', 'is_mana_needed_an_accurate_minimum': True}
-        combo = self.generator_needing_a_card_feature(is_mana_needed_an_accurate_minimum=False, mana_needed='{4}{B} at most')
+    def test_a_mana_cost_followed_by_another_text_keeps_a_cost_of_its_own(self):
+        self.combo_fields = {'mana_needed': '{U}'}
+        combo = self.generator_needing_a_card_feature(mana_needed='{4}{B} at most')
         v: Variant = Variant.objects.get(of=combo)
         self.assertEqual(v.mana_needed, '{U} plus {4}{B} at most')
-        self.assertFalse(v.is_mana_needed_an_accurate_minimum)
+
+    def test_mana_costs_followed_by_the_same_text_are_summed(self):
+        self.combo_fields = {'mana_needed': '{U} each turn'}
+        combo = self.generator_needing_a_card_feature(mana_needed='{1} Each turn.')
+        v: Variant = Variant.objects.get(of=combo)
+        self.assertEqual(v.mana_needed, '{1}{U} Each turn')
 
     def test_a_combo_that_only_removes_a_feature_is_included(self):
         c = Combo.objects.create(mana_needed='{U}', status=Combo.Status.GENERATOR)
@@ -1207,7 +1207,7 @@ class IncrementalGenerationTests(SpellbookTestCaseWithSeeding):
 
     def test_incremental_after_new_combo(self):
         generate_variants()
-        new_combo = Combo.objects.create(mana_needed='{W}', is_mana_needed_an_accurate_minimum=True, description='new combo', status=Combo.Status.GENERATOR)
+        new_combo = Combo.objects.create(mana_needed='{W}', description='new combo', status=Combo.Status.GENERATOR)
         new_combo.cardincombo_set.create(card_id=self.c7_id, order=1, zone_locations=ZoneLocation.BATTLEFIELD)
         new_combo.produces.add(self.f4_id)
         added, restored, deleted = generate_variants(incremental=True)
@@ -1716,23 +1716,62 @@ class DictionaryTests(TextSourcesTestCase):
 
         self.assertEqual(self.variant_of(main).notes, 'how it wins')
 
-    def test_the_mana_left_out_is_not_judged_accurate_or_not(self):
-        self.make_producer('Inclusion Mana Card', self.spell, mana_needed='{X}{U} for each copy', is_mana_needed_an_accurate_minimum=False)
+    def test_the_mana_left_out_is_not_merged(self):
+        self.make_producer('Inclusion Mana Card', self.spell, mana_needed='{X}{U} for each copy')
         main = self.make_main(self.spell, in_replacements=False, mana_needed='{1}')
 
         variant = self.variant_of(main)
 
         self.assertEqual(variant.mana_needed, '{1}')
-        self.assertTrue(variant.is_mana_needed_an_accurate_minimum)
 
-    def test_the_mana_of_a_card_feature_left_out_is_not_judged_accurate_or_not(self):
-        self.make_card_producer('Free Spell Card', self.spell, mana_needed='{X}{U} for each copy', is_mana_needed_an_accurate_minimum=False)
+    def test_the_mana_of_a_card_feature_left_out_is_not_merged(self):
+        self.make_card_producer('Free Spell Card', self.spell, mana_needed='{X}{U} for each copy')
         main = self.make_main(self.spell, in_replacements=False, mana_needed='{1}')
 
         variant = self.variant_of(main)
 
         self.assertEqual(variant.mana_needed, '{1}')
-        self.assertTrue(variant.is_mana_needed_an_accurate_minimum)
+
+    def each_turn_main(self, mana_needed: str) -> Combo:
+        '''A token maker paying {2}{R} each turn, and a generator paying the costs of an extra turn spell
+        and of a card ending the turn, which give one cost for each turn and one for a single time.'''
+        extra_turn = Feature.objects.create(name='Extra Turn Spells with "Lose the Game" Clauses', status=Feature.Status.PUBLIC_UTILITY)
+        end_turn = Feature.objects.create(name='Card with "End the turn"', status=Feature.Status.PUBLIC_UTILITY)
+        self.make_card_producer('Extra Turn Card', extra_turn, {'each-turn-cost': '{1}{R}{W} each turn', 'one-time-cost': '{1}{R}{W}'})
+        self.make_card_producer('End Turn Card', end_turn, {'each-turn-cost': '{1} each turn', 'one-time-cost': '{1}'})
+        self.make_producer('Token Maker Card', self.mana, mana_needed='{2}{R} each turn')
+        main = self.make_main(self.mana, mana_needed=mana_needed)
+        FeatureNeededInCombo.objects.create(combo=main, feature=extra_turn, order=2)
+        FeatureNeededInCombo.objects.create(combo=main, feature=end_turn, order=3)
+        return main
+
+    def test_costs_paid_each_turn_sum_into_one(self):
+        main = self.each_turn_main('[[Extra Turn Spells with "Lose the Game" Clauses@each-turn-cost]][[Card with "End the turn"@each-turn-cost]]')
+
+        self.assertEqual(self.variant_of(main).mana_needed, '{4}{R}{R}{W} each turn')
+
+    def test_one_time_costs_stay_apart_from_the_costs_paid_each_turn(self):
+        main = self.each_turn_main('[[Extra Turn Spells with "Lose the Game" Clauses@one-time-cost]][[Card with "End the turn"@one-time-cost]]')
+
+        self.assertEqual(self.variant_of(main).mana_needed, '{2}{R}{W} plus {2}{R} each turn')
+
+    def test_a_mana_text_can_start_with_a_reference(self):
+        self.make_card_producer('Copy Spell Card', self.spell, mana_needed='{2}{U}')
+        main = self.make_main(self.spell, in_replacements=False, mana_needed='[[IFSpell@mana_needed]] each turn')
+
+        self.assertEqual(self.variant_of(main).mana_needed, '{2}{U} each turn')
+
+    def test_a_cost_written_before_a_reference_adds_to_it(self):
+        self.make_card_producer('Copy Spell Card', self.spell, mana_needed='{2}{U}')
+        main = self.make_main(self.spell, in_replacements=False, mana_needed='{1}[[IFSpell@mana_needed]] each turn')
+
+        self.assertEqual(self.variant_of(main).mana_needed, '{3}{U} each turn')
+
+    def test_a_reference_to_mana_needed_elsewhere_writes_no_marks(self):
+        self.make_card_producer('Copy Spell Card', self.spell, mana_needed='{2}{U}')
+        main = self.make_main(self.spell, in_replacements=False, description='Pay [[IFSpell@mana_needed]][[IFSpell@mana_needed]].')
+
+        self.assertEqual(self.variant_of(main).description, 'Pay {2}{U}{2}{U}.')
 
     def test_a_reference_in_a_text_left_out_takes_nothing(self):
         '''The producer of IFMana is left out, so the untapper text it references is appended instead.'''

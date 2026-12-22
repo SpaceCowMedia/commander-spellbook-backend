@@ -8,6 +8,7 @@ from .variant_data import Data
 from .variant_set import cardid, templateid
 from .combo_graph import FeatureWithAttributes, comboid, featureid
 from spellbook.models import Card, CardInVariant, CardType, Combo, FeatureNeededInCombo, FeatureOfCard, FeatureProducedInCombo, Ingredient, Template, TemplateInVariant, ZoneLocation, join_with_conjunction, merge_mana_costs
+from spellbook.models.utils import MANA_COST_PATTERN, MANA_SEARCH_PATTERN
 from spellbook.models.references import CARD_STATE_KEYS, DEFAULT_KEY, FEATURE_REFERENCE_PATTERN, LINE_REFERENCE_PATTERN, TEXT_KEYS, expand_aliases, key_of, referenced_line
 
 
@@ -31,13 +32,11 @@ MAX_REFERENCE_DEPTH = 8
 class Override:
     '''A text the row a combo produces a feature with writes for one field of a variant in place of what
     the combo provides, kept as a source of its own placed right after the combo, so that it is written,
-    included and ordered like any other text. It resolves its references against the combo owning it,
-    and its mana is an accurate minimum unless the row says otherwise.'''
+    included and ordered like any other text. It resolves its references against the combo owning it.'''
     owner: SourceIndex
     combo_id: comboid | None
     field: str
     text: str
-    is_mana_needed_an_accurate_minimum: bool = True
 
 
 # A text of a variant is written by a combo it needs, by a feature of one of its cards, or by a produced row
@@ -84,13 +83,12 @@ def collect_sources(data: Data, feature_of_cards: Sequence[FeatureOfCard], combo
     overrides = dict[tuple[Model, Key], list[SourceIndex]]()
 
     def add_overrides(owner: SourceIndex, combo_id: comboid, row: Model) -> None:
-        accurate = getattr(row, 'is_mana_needed_an_accurate_minimum', True)
         for key, text in stored_of(data, row).items():
             if key in TEXT_KEYS:
                 indices = overrides.setdefault((row, key), [])
                 if text:
                     indices.append(len(sources))
-                    sources.append(Override(owner, combo_id, key, text, accurate or key != 'mana_needed'))
+                    sources.append(Override(owner, combo_id, key, text))
 
     for combo in combos:
         owner = len(sources)
@@ -886,7 +884,7 @@ def join_texts(texts: Iterable[str]) -> str:
 def merge_of(key: Key) -> MergeTexts:
     '''How the texts of a field are combined where a reference of another field writes them.'''
     if key == 'mana_needed':
-        return merge_mana_costs
+        return merge_mana_terms
     if key in CARD_STATE_KEYS:
         return join_with_conjunction
     return join_texts
@@ -898,6 +896,8 @@ LINE_MARK = ''
 TARGET_MARK = ''
 MARK_END = ''
 DELETION_MARK = ''
+# marks in a mana field being written where each reference wrote its text, which can start a cost of its own
+TERM_MARK = ''
 LINE_MARK_PATTERN = re.compile(f'{LINE_MARK}\\d+{MARK_END}')
 TARGET_MARK_PATTERN = re.compile(f'{TARGET_MARK}(\\d+){MARK_END}')
 LEADING_BLANK_PATTERN = re.compile(f'^(?:{LINE_MARK}\\d+{MARK_END}|\\s)+')
@@ -907,6 +907,29 @@ TRAILING_BLANK_PATTERN = re.compile(f'(?:{LINE_MARK}\\d+{MARK_END}|\\s)+$')
 def line_marks(text: str) -> str:
     '''The marks of the lines that landed on a piece of text, to move along when the piece goes away.'''
     return ''.join(LINE_MARK_PATTERN.findall(text))
+
+
+def mana_terms(text: str) -> list[str]:
+    '''The costs a mana text adds up: a reference writing mana symbols after anything but mana symbols
+    starts a cost of its own, so that "[[A@each-turn-cost]][[B@each-turn-cost]]" writes two costs paid
+    each turn, while "{2}[[A@mana_needed]]" adds to the cost A writes, and "[[A@mana_needed]] each turn"
+    pays it each turn.'''
+    terms = ['']
+    for piece in text.split(TERM_MARK):
+        if MANA_SEARCH_PATTERN.match(piece.lstrip()) and not MANA_COST_PATTERN.fullmatch(terms[-1]):
+            terms.append(piece)
+        else:
+            terms[-1] += piece
+    return terms
+
+
+def merge_mana_terms(texts: Iterable[str]) -> str:
+    return merge_mana_costs(term for text in texts for term in mana_terms(text))
+
+
+def marked_term(key: Key | None, written: str) -> str:
+    '''What a reference writes in the field of the given key, marked where it starts in a mana field.'''
+    return f'{TERM_MARK}{written}' if key == 'mana_needed' else written
 
 
 def is_blank(text: str) -> bool:
@@ -953,8 +976,6 @@ class FieldAssembly:
         self.line_ids = count()
         self.numbered = merge is join_texts and any(LINE_REFERENCE_PATTERN.search(text) for text in texts.values())
         self.included_sources = self.find_included_sources()
-        # the sources whose text the field writes, on their own or where they are included
-        self.written_sources = frozenset(source for source in texts if source not in only_when_included or source in self.included_sources)
 
     def assemble(self) -> str:
         text = self.write_all((source for source in self.texts if source not in self.included_sources and source not in self.only_when_included), frozenset())
@@ -1004,7 +1025,8 @@ class FieldAssembly:
         def include(reference: re.Match[str]) -> str:
             if not self.includes(reference) or not self.known(source, reference):
                 return reference[0]
-            return self.write_all((other for other in self.named(source, reference) if other not in written), written) or DELETION_MARK
+            included = self.write_all((other for other in self.named(source, reference) if other not in written), written)
+            return marked_term(self.key, included) if included else DELETION_MARK
 
         text = FEATURE_REFERENCE_PATTERN.sub(include, self.substitute(self.marked(self.texts.get(source, '')), source))
         if DELETION_MARK not in text:
@@ -1152,7 +1174,7 @@ class VariantContext:
                 written = self.assembly(referenced, {source: expand_aliases(text_of(self.sources[source], referenced)) for source in sources_of(value)}, merge_of(referenced), frozenset(), depth + 1).assemble()
             else:
                 written = self.name(value, reference, ways, depth)
-            return written or DELETION_MARK
+            return marked_term(key, written) if written else DELETION_MARK
 
         return FEATURE_REFERENCE_PATTERN.sub(replace, text)
 
@@ -1208,14 +1230,11 @@ class VariantContext:
                 join_texts if overriding else join_with_conjunction,
             ).assemble())
 
-    def field_assembly(self, field: str, merge: MergeTexts = join_texts) -> FieldAssembly:
+    def render_field(self, field: str, merge: MergeTexts = join_texts) -> str:
         '''One text field of the variant, out of what each of its sources wrote for it, in source order.
         A source with nothing to say writes nothing, and one the variant does not write on its own writes
         only where it is included.'''
         texts = {index: expand_aliases(text) for index, source in enumerate(self.sources) if (text := text_of(source, field))}
         written = self.written_by_default.get(field)
         left_out = frozenset(index for index in texts if index not in written) if written is not None else frozenset()
-        return self.assembly(field, texts, merge, left_out)
-
-    def render_field(self, field: str, merge: MergeTexts = join_texts) -> str:
-        return self.field_assembly(field, merge).assemble()
+        return self.assembly(field, texts, merge, left_out).assemble()

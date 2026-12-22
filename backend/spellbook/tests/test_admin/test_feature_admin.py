@@ -326,7 +326,6 @@ class FeatureAdminTests(SpellbookTestCaseWithSeeding):
             'featureofcard_set-0-card': str(self.c1_id),
             'featureofcard_set-0-quantity': '1',
             'featureofcard_set-0-zone_locations': ZoneLocation.BATTLEFIELD,
-            'featureofcard_set-0-is_mana_needed_an_accurate_minimum': 'on',
             'featureofcard_set-0-attribute_texts': attribute_texts,
             **{f'featureofcard_set-0-{field}': value for field, value in fields.items()},
         })
@@ -345,10 +344,10 @@ class FeatureAdminTests(SpellbookTestCaseWithSeeding):
     def test_an_error_of_a_hidden_text_shows_on_the_editor_of_its_row(self):
         feature = Feature.objects.create(name='Attributed Feature', status=Feature.Status.HIDDEN_UTILITY)
 
-        response = self.post_card_row(feature, '{}', mana_needed='only words')
+        response = self.post_card_row(feature, '{}', mana_needed='{J}')
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, '<li>Mana needed: Mana needed must be in the')
+        self.assertContains(response, '<li>Mana needed: Symbols must be in the')
         self.assertFalse(feature.featureofcard_set.exists())
 
     def test_the_attributes_of_a_card_reference_no_feature(self):
@@ -488,7 +487,6 @@ class FeatureAdminAttributePermissionsTests(SpellbookTestCaseWithSeeding):
             'featureofcard_set-0-card': str(self.c1_id),
             'featureofcard_set-0-quantity': '1',
             'featureofcard_set-0-zone_locations': ZoneLocation.BATTLEFIELD,
-            'featureofcard_set-0-is_mana_needed_an_accurate_minimum': 'on',
             'featureofcard_set-0-attribute_texts': json.dumps(attributes),
         })
 

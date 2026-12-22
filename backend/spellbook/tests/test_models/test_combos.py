@@ -52,7 +52,6 @@ class ComboTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(c.produces.count(), 2)
         self.assertEqual(c.removes.count(), 0)
         self.assertEqual(c.mana_needed, '{W}{W}')
-        self.assertEqual(c.is_mana_needed_an_accurate_minimum, True)
         self.assertEqual(c.easy_prerequisites, 'Some easy requisites.')
         self.assertEqual(c.notable_prerequisites, 'Some notable requisites.')
         self.assertEqual(c.status, Combo.Status.GENERATOR)
@@ -72,7 +71,6 @@ class ComboTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(c.produces.count(), 1)
         self.assertEqual(c.removes.count(), 1)
         self.assertEqual(c.mana_needed, '{U}{U}')
-        self.assertEqual(c.is_mana_needed_an_accurate_minimum, True)
         self.assertEqual(c.easy_prerequisites, 'Some easy requisites.')
         self.assertEqual(c.notable_prerequisites, 'Some notable requisites.')
         self.assertEqual(c.status, Combo.Status.GENERATOR)
@@ -106,5 +104,5 @@ class ComboTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(count_methods(Combo), 5)
 
     def test_special_characters_in_description(self):
-        c = Combo.objects.create(description='Ratonhnhaké:ton', is_mana_needed_an_accurate_minimum=True)
+        c = Combo.objects.create(description='Ratonhnhaké:ton')
         c.full_clean()

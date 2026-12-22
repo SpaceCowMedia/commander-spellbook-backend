@@ -23,7 +23,6 @@ cdef class Override:
     cdef readonly object combo_id
     cdef readonly str field
     cdef readonly str text
-    cdef readonly bint is_mana_needed_an_accurate_minimum
 
 
 cdef class VariantSources:
@@ -145,7 +144,6 @@ cdef class FieldAssembly:
     cdef readonly object line_ids
     cdef readonly bint numbered
     cdef readonly frozenset included_sources
-    cdef readonly frozenset written_sources
 
     cpdef frozenset find_included_sources(self)
     cpdef bint includes(self, object reference)

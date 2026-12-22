@@ -187,7 +187,6 @@ class FeatureOfCardAdmin(WithFeatureAttributesAdminInline, IngredientAdmin):
         IngredientAdmin.fields[0],  # pyright: ignore[reportGeneralTypeIssues]
         'used_face',
         'mana_needed',
-        'is_mana_needed_an_accurate_minimum',
         *IngredientAdmin.fields[1:],
         *(field for field in Explanation.text_fields_with_references() if field != 'mana_needed'),
     ]

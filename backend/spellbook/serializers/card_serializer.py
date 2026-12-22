@@ -1,8 +1,9 @@
 from rest_framework import serializers
 from spellbook.models import Card
+from .utils import KeywordsModelSerializer
 
 
-class CardSerializer(serializers.ModelSerializer):
+class CardSerializer(KeywordsModelSerializer):
     id = serializers.IntegerField(source='number', read_only=True)
 
     class Meta:

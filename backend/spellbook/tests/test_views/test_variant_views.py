@@ -87,6 +87,9 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(variant_result.prices.cardkingdom, str(v.price_cardkingdom))
         self.assertEqual(variant_result.prices.cardmarket, str(v.price_cardmarket))
         self.assertEqual(variant_result.spoiler, v.spoiler)
+        self.assertEqual(variant_result.bracket, v.bracket)
+        self.assertEqual([reason.rule for reason in variant_result.bracket_reasons], [reason['rule'] for reason in v.bracket_reasons])
+        self.assertEqual([verdict.bracket for verdict in variant_result.bracket_verdicts], [1, 2, 3, 4, 5])
         uses_list = [u.number for u in v.uses.all()]
         for u in variant_result.uses:
             card = u.card
@@ -1083,29 +1086,17 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
                             self.assertSetEqual({v.id for v in result.results}, {v.id for v in variants})
                             for v in result.results:
                                 self.variant_assertions(v)
-        with self.subTest('query by bracket with tag'):
-            for value, bracket in Variant.BracketTag.choices:
-                queries = [
-                    f'bracket:{bracket}',
-                    f'brackets={bracket}',
-                    f'b:{bracket}',
-                ]
-                for q in queries:
-                    with self.subTest(f'query by bracket: {bracket} with query {q}'):
-                        response = self.client.get(reverse('variants-list'), query_params={'q': q}, follow=True)  # type: ignore
-                        self.assertEqual(response.status_code, status.HTTP_200_OK)
-                        self.assertEqual(response.get('Content-Type'), 'application/json')
-                        result = json.loads(response.content, object_hook=json_to_python_lambda)
-                        variants = self.public_variants.filter(bracket_tag=value).distinct()
-                        self.assertSetEqual({v.id for v in result.results}, {v.id for v in variants})
-                        for v in result.results:
-                            self.variant_assertions(v)
         with self.subTest('query by bracket with invalid value'):
             queries = [
                 'bracket<=invalid',
                 'bracket>=invalid',
                 'bracket<invalid',
                 'bracket>invalid',
+                'bracket:0',
+                'bracket:6',
+                'bracket:exhibition',
+                'bracket:ruthless',
+                'bracket:spicy',
             ]
             for q in queries:
                 with self.subTest(f'query by bracket with invalid value with query {q}'):

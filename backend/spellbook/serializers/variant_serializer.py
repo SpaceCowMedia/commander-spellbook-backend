@@ -1,8 +1,9 @@
+from itertools import chain
 from django.db.models import QuerySet
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
-from spellbook.models import Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, MAX_SALT
-from .bracket_tag_serializer import BracketTagSerializer
+from spellbook.models import Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, MAX_SALT, bracket_verdicts, possible_commander
+from .bracket_serializer import BracketReasonSerializer, BracketVerdictSerializer, serialized_verdicts
 from .combo_serializer import ComboSerializer
 from .feature_serializer import FeatureSerializer
 from .card_serializer import CardSerializer
@@ -121,7 +122,20 @@ class VariantSerializer(serializers.ModelSerializer):
     salt_vote_count = serializers.IntegerField(read_only=True, min_value=0)
     legalities = VariantLegalitiesSerializer(source='*', read_only=True)
     prices = VariantPricesSerializer(source='*', read_only=True)
-    bracket_tag = BracketTagSerializer()
+    bracket_verdicts = serializers.SerializerMethodField()
+    bracket_reasons = BracketReasonSerializer(many=True, read_only=True)
+    possible_commander = serializers.SerializerMethodField()
+
+    @extend_schema_field(BracketVerdictSerializer(many=True))
+    def get_bracket_verdicts(self, obj: Variant):
+        return serialized_verdicts(bracket_verdicts((reason['not_allowed'], reason['judgement_call']) for reason in obj.bracket_reasons))
+
+    @extend_schema_field(serializers.BooleanField(help_text='Whether no card has to be the commander and the combo is three cards, one of which can be the commander'))
+    def get_possible_commander(self, obj: Variant):
+        return possible_commander(chain(
+            ((civ, civ.card) for civ in obj.cardinvariant_set.all()),
+            ((tiv, tiv.template) for tiv in obj.templateinvariant_set.all()),
+        ))
 
     @extend_schema_field(serializers.CharField(required=False))
     def get_mana_needed(self, obj: Variant):
@@ -180,7 +194,10 @@ class VariantSerializer(serializers.ModelSerializer):
             'salt',
             'salt_vote_count',
             'spoiler',
-            'bracket_tag',
+            'bracket',
+            'bracket_verdicts',
+            'bracket_reasons',
+            'possible_commander',
             'legalities',
             'prices',
             'variant_count',

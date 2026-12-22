@@ -3,9 +3,9 @@ from djangorestframework_camel_case.render import CamelCaseJSONRenderer
 from rest_framework import parsers, serializers
 from rest_framework.response import Response
 from rest_framework.request import Request
-from drf_spectacular.utils import extend_schema, OpenApiParameter
-from spellbook.models import Card, Variant, estimate_bracket
-from spellbook.serializers import CardSerializer, VariantSerializer, BracketTagSerializer
+from drf_spectacular.utils import extend_schema, extend_schema_field, OpenApiParameter
+from spellbook.models import BracketEstimate, Card, Variant, estimate_bracket
+from spellbook.serializers import CardSerializer, VariantSerializer, BracketReasonSerializer, BracketVerdictSerializer, serialized_verdicts
 from website.views import PlainTextDeckListParser
 from .filters import AbstractBooleanFilter
 from .utils import DecklistAPIView, FilterFormBrowsableAPIRenderer, find_variants
@@ -16,8 +16,10 @@ class ClassifiedCardSerializer(serializers.Serializer):
     quantity = serializers.IntegerField()
     banned = serializers.BooleanField()
     game_changer = serializers.BooleanField()
+    game_changer_categories = serializers.ListField(child=serializers.CharField())
     mass_land_denial = serializers.BooleanField()
     extra_turn = serializers.BooleanField()
+    repeatable_extra_turn = serializers.BooleanField()
 
 
 class ClassifiedVariantSerializer(serializers.Serializer):
@@ -26,7 +28,9 @@ class ClassifiedVariantSerializer(serializers.Serializer):
     borderline_relevant = serializers.BooleanField()
     arguably_two_card = serializers.BooleanField()
     definitely_two_card = serializers.BooleanField()
-    speed = serializers.IntegerField()
+    library_cards = serializers.IntegerField(help_text='Copies of cards the combo starts from the library, which do not count as cards of the combo')
+    from_hand = serializers.BooleanField(help_text='Whether every card of the combo can start in hand, in the command zone or in the library')
+    possible_commander = serializers.BooleanField()
     mass_land_denial = serializers.BooleanField()
     extra_turn = serializers.BooleanField()
     lock = serializers.BooleanField()
@@ -35,10 +39,20 @@ class ClassifiedVariantSerializer(serializers.Serializer):
     control_some_opponents = serializers.BooleanField()
 
 
+class EstimateBracketReasonSerializer(BracketReasonSerializer):
+    combos = serializers.ListField(child=serializers.CharField(), help_text='Ids of the combos that trigger this reason, empty when cards do')
+
+
 class EstimateBracketResultSerializer(serializers.Serializer):
-    bracket_tag = BracketTagSerializer()
+    bracket = serializers.IntegerField(allow_null=True, help_text='Lowest bracket that allows the deck or leaves it to a judgement call, none when no bracket does')
+    verdicts = serializers.SerializerMethodField()
+    reasons = serializers.ListField(child=EstimateBracketReasonSerializer())
     cards = serializers.ListField(child=ClassifiedCardSerializer())
     combos = serializers.ListField(child=ClassifiedVariantSerializer())
+
+    @extend_schema_field(BracketVerdictSerializer(many=True))
+    def get_verdicts(self, obj: BracketEstimate):
+        return serialized_verdicts(obj.verdicts)
 
 
 class UnknownCommandersFilter(AbstractBooleanFilter):

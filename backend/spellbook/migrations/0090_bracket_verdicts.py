@@ -4,7 +4,22 @@ import spellbook.models.fields
 import spellbook.parsers.lark_validator
 import spellbook.parsers.safe_regex
 from django.db import migrations, models
+from django.db.models import Case, Value, When
 from spellbook.migrations._utils import LockTables
+
+
+def fill_bracket_from_tag(apps, schema_editor):
+    '''The bracket each tag used to stand for, which search reads until the next generation writes the new one.'''
+    Variant = apps.get_model('spellbook', 'Variant')
+    Variant.objects.update(bracket=Case(
+        When(bracket_tag='R', then=Value(4)),
+        When(bracket_tag='S', then=Value(3)),
+        When(bracket_tag='P', then=Value(3)),
+        When(bracket_tag='O', then=Value(2)),
+        When(bracket_tag='C', then=Value(2)),
+        When(bracket_tag='E', then=Value(1)),
+        default=None,
+    ))
 
 
 class Migration(migrations.Migration):
@@ -15,8 +30,23 @@ class Migration(migrations.Migration):
 
     operations = [
         LockTables({
+            'Variant': 'ACCESS EXCLUSIVE',
             'Card': 'ACCESS EXCLUSIVE',
         }),
+        migrations.RemoveField(
+            model_name='variant',
+            name='bracket',
+        ),
+        migrations.AddField(
+            model_name='variant',
+            name='bracket',
+            field=models.PositiveSmallIntegerField(editable=False, help_text='Lowest bracket that allows the variant or leaves it to a judgement call, none when no bracket does', null=True),
+        ),
+        migrations.RunPython(fill_bracket_from_tag, reverse_code=migrations.RunPython.noop),
+        migrations.RemoveField(
+            model_name='variant',
+            name='bracket_tag',
+        ),
         migrations.AddField(
             model_name='card',
             name='game_changer_categories',
@@ -26,6 +56,11 @@ class Migration(migrations.Migration):
             model_name='card',
             name='repeatable_extra_turn',
             field=models.BooleanField(default=False, help_text='Whether this card takes an extra turn every time it is used, which counts it as two extra turn cards for the brackets. Set by editors, never by Scryfall.', verbose_name='repeatable extra turn card'),
+        ),
+        migrations.AddField(
+            model_name='variant',
+            name='bracket_reasons',
+            field=models.JSONField(default=list, editable=False, help_text='The bracket rules the variant triggers, each with the brackets it rules out and those it leaves to a judgement call'),
         ),
         migrations.AlterField(
             model_name='template',

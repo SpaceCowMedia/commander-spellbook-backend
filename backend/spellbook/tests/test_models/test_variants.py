@@ -1,7 +1,7 @@
 from django.test import TestCase
 from spellbook.tests.testing import SpellbookTestCaseWithSeeding
 from common.inspection import count_methods
-from spellbook.models import Card, PreSerializedSerializer, Template, Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, Feature, ZoneLocation, estimate_bracket, id_from_cards_and_templates_ids
+from spellbook.models import BracketRule, BracketVerdict, Card, PreSerializedSerializer, Template, Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, Feature, ZoneLocation, estimate_bracket, id_from_cards_and_templates_ids
 from spellbook.serializers import VariantSerializer
 from decimal import Decimal
 from urllib.parse import quote_plus
@@ -170,20 +170,29 @@ class VariantTests(SpellbookTestCaseWithSeeding):
 
 
 class EstimateBracketTests(TestCase):
-    def _make_recipe(self, cards=(), templates=(), notable_prerequisites=''):
-        variant = Variant(notable_prerequisites=notable_prerequisites, mana_value_needed=0)
+    def _make_recipe(self, cards=(), templates=(), notable_prerequisites='', zone_locations=ZoneLocation.BATTLEFIELD, feature_status=Feature.Status.STANDALONE, feature_name='Test Feature'):
+        variant = Variant(id='1-2', notable_prerequisites=notable_prerequisites, mana_value_needed=0)
         civs = [
-            (CardInVariant(card=card, quantity=quantity, zone_locations=ZoneLocation.BATTLEFIELD, must_be_commander=must_be_commander), card)
+            (CardInVariant(card=card, quantity=quantity, zone_locations=zone_locations, must_be_commander=must_be_commander), card)
             for card, quantity, must_be_commander in cards
         ]
         tivs = [
             (TemplateInVariant(template=template, quantity=quantity, zone_locations=zone_locations, must_be_commander=must_be_commander), template)
             for template, quantity, zone_locations, must_be_commander in templates
         ]
-        feature = Feature(name='Test Feature', status=Feature.Status.STANDALONE)
+        feature = Feature(name=feature_name, status=feature_status)
         fpbv = FeatureProducedByVariant(feature=feature, quantity=1)
         recipe = Variant.Recipe(cards=civs, templates=tivs, features=[(fpbv, feature)])
         return variant, recipe
+
+    def _card(self, pk: int, **fields) -> Card:
+        return Card.objects.create(pk=pk, name=f'Card {pk}', mana_value=1, oracle_text='', **{'type_line': 'Creature', 'legal_commander': True} | fields)
+
+    def _rules(self, result) -> list[str]:
+        return [reason.rule for reason in result.reasons]
+
+    def _verdicts(self, result) -> list[BracketVerdict]:
+        return [result.verdicts[bracket] for bracket in range(1, 6)]
 
     def test_commander_card_is_classified_as_arguable_not_sure(self):
         sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
@@ -279,3 +288,136 @@ class EstimateBracketTests(TestCase):
         # remaining sure cards make this neither a definite nor an arguable two-card combo.
         self.assertFalse(combo.definitely_two_card)
         self.assertFalse(combo.arguably_two_card)
+
+    def test_no_cards_are_allowed_everywhere(self):
+        result = estimate_bracket(cards={}, commanders=None, included_variants=[])
+        self.assertEqual(result.reasons, [])
+        self.assertEqual(self._verdicts(result), [BracketVerdict.ALLOWED] * 5)
+        self.assertEqual(result.bracket, 1)
+
+    def test_a_banned_card_is_allowed_nowhere(self):
+        card = self._card(1, legal_commander=False)
+        result = estimate_bracket(cards={card: 1}, commanders=None, included_variants=[])
+        self.assertEqual(self._rules(result), [BracketRule.BANNED_CARD])
+        self.assertEqual(result.reasons[0].cards, [card.name])
+        self.assertEqual(self._verdicts(result), [BracketVerdict.NOT_ALLOWED] * 5)
+        self.assertIsNone(result.bracket)
+
+    def test_game_changer_limits(self):
+        other = self._card(1, game_changer=True, game_changer_categories=['tutor'])
+        fast_mana = self._card(2, game_changer=True, game_changer_categories=['fastmana'])
+        for cards, rules, bracket in (
+            ({other: 1}, [BracketRule.GAME_CHANGERS], 3),
+            ({other: 3}, [BracketRule.GAME_CHANGERS], 3),
+            ({other: 4}, [BracketRule.MANY_GAME_CHANGERS], 4),
+            ({other: 6}, [BracketRule.MANY_GAME_CHANGERS], 4),
+            ({other: 7}, [BracketRule.TOO_MANY_GAME_CHANGERS], 5),
+            ({fast_mana: 1}, [BracketRule.FAST_MANA_GAME_CHANGER], 4),
+            ({fast_mana: 1, other: 2}, [BracketRule.FAST_MANA_GAME_CHANGER], 4),
+            ({fast_mana: 3, other: 1}, [BracketRule.FAST_MANA_GAME_CHANGER, BracketRule.MANY_GAME_CHANGERS], 4),
+            ({fast_mana: 4}, [BracketRule.MANY_GAME_CHANGERS, BracketRule.TOO_MANY_FAST_MANA_GAME_CHANGERS], 5),
+        ):
+            with self.subTest(cards={card.name: quantity for card, quantity in cards.items()}):
+                result = estimate_bracket(cards=cards, commanders=None, included_variants=[])
+                self.assertEqual(self._rules(result), rules)
+                self.assertEqual(result.bracket, bracket)
+
+    def test_extra_turn_cards(self):
+        extra_turn = self._card(1, type_line='Sorcery', extra_turn=True)
+        repeatable = self._card(2, type_line='Artifact', repeatable_extra_turn=True)
+        planeswalker = self._card(3, type_line='Legendary Planeswalker — Ral', extra_turn=True)
+        for cards, rules, verdicts in (
+            ({extra_turn: 1}, [], [BracketVerdict.ALLOWED] * 5),
+            ({extra_turn: 2}, [BracketRule.EXTRA_TURN_CARDS], [BracketVerdict.NOT_ALLOWED] * 3 + [BracketVerdict.ALLOWED] * 2),
+            ({repeatable: 1}, [BracketRule.EXTRA_TURN_CARDS], [BracketVerdict.NOT_ALLOWED] * 3 + [BracketVerdict.ALLOWED] * 2),
+            ({planeswalker: 1}, [BracketRule.WEAK_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
+            ({extra_turn: 1, planeswalker: 1}, [BracketRule.WEAK_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
+        ):
+            with self.subTest(cards={card.name: quantity for card, quantity in cards.items()}):
+                result = estimate_bracket(cards=cards, commanders=None, included_variants=[])
+                self.assertEqual(self._rules(result), rules)
+                self.assertEqual(self._verdicts(result), verdicts)
+
+    def test_mass_land_denial_cards(self):
+        sorcery = self._card(1, type_line='Sorcery', mass_land_denial=True)
+        planeswalker = self._card(2, type_line='Legendary Planeswalker — Liliana', mass_land_denial=True)
+        result = estimate_bracket(cards={sorcery: 1}, commanders=None, included_variants=[])
+        self.assertEqual(self._rules(result), [BracketRule.MASS_LAND_DENIAL])
+        self.assertEqual(result.bracket, 5)
+        result = estimate_bracket(cards={planeswalker: 1}, commanders=None, included_variants=[])
+        self.assertEqual(self._rules(result), [BracketRule.WEAK_MASS_LAND_DENIAL])
+        self.assertEqual(self._verdicts(result), [BracketVerdict.JUDGEMENT_CALL] * 4 + [BracketVerdict.ALLOWED])
+        self.assertEqual(result.bracket, 1)
+
+    def test_combo_rules(self):
+        one, two, three = self._card(1), self._card(2), self._card(3)
+        commander = self._card(4, type_line='Legendary Creature — Human')
+        for name, recipe_arguments, rules in (
+            ('two cards on the battlefield', {'cards': [(one, 1, False), (two, 1, False)]}, [BracketRule.TWO_CARD_COMBO]),
+            ('two cards from hand', {'cards': [(one, 1, False), (two, 1, False)], 'zone_locations': ZoneLocation.HAND}, [BracketRule.TWO_CARD_COMBO, BracketRule.WIN_FROM_HAND]),
+            ('three cards from hand', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'zone_locations': ZoneLocation.HAND + ZoneLocation.GRAVEYARD}, [BracketRule.WIN_FROM_HAND]),
+            ('three cards from hand with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'zone_locations': ZoneLocation.HAND, 'notable_prerequisites': 'x'}, [BracketRule.POSSIBLE_ABRUPT_WIN]),
+            ('two cards with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False)], 'notable_prerequisites': 'x'}, [BracketRule.WEAK_TWO_CARD_COMBO]),
+            ('two contextual cards', {'cards': [(one, 1, False), (two, 1, False)], 'feature_status': Feature.Status.CONTEXTUAL}, [BracketRule.WEAK_TWO_CARD_COMBO]),
+            ('three cards', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)]}, []),
+            ('two cards and a possible commander', {'cards': [(one, 1, False), (two, 1, False), (commander, 1, False)]}, [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER]),
+            ('a lock', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'feature_name': 'Lock'}, [BracketRule.LOCK]),
+        ):
+            with self.subTest(name):
+                variant, recipe = self._make_recipe(**recipe_arguments)
+                result = estimate_bracket(
+                    cards={card: quantity for card, quantity, _ in recipe_arguments['cards']},
+                    commanders=None,
+                    included_variants=[(variant, recipe)],
+                )
+                self.assertEqual(self._rules(result), rules)
+                for reason in result.reasons:
+                    self.assertEqual(reason.combos, [variant.id])
+                    self.assertEqual(reason.cards, [])
+
+    def test_one_permanent_on_the_battlefield_is_a_possible_abrupt_win(self):
+        one, two, three = self._card(1), self._card(2), self._card(3)
+        variant, recipe = self._make_recipe(cards=[(one, 1, False), (two, 1, False), (three, 1, False)], zone_locations=ZoneLocation.HAND)
+        recipe.cards[0][0].zone_locations = ZoneLocation.BATTLEFIELD
+        result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
+        self.assertEqual(self._rules(result), [BracketRule.POSSIBLE_ABRUPT_WIN])
+        recipe.cards[1][0].zone_locations = ZoneLocation.BATTLEFIELD
+        result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
+        self.assertEqual(self._rules(result), [])
+
+    def test_two_cards_only_by_skipping_the_library_are_a_judgement_call(self):
+        one, two, three = self._card(1), self._card(2), self._card(3)
+        variant, recipe = self._make_recipe(cards=[(one, 1, False), (two, 1, False), (three, 1, False)])
+        recipe.cards[2][0].zone_locations = ZoneLocation.LIBRARY
+        result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
+        self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_USING_LIBRARY])
+        self.assertEqual(result.combos[0].library_cards, 1)
+        self.assertTrue(result.combos[0].definitely_two_card)
+        self.assertEqual(result.bracket, 1)
+        recipe.cards[1][0].zone_locations = ZoneLocation.LIBRARY
+        result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
+        self.assertEqual(self._rules(result), [BracketRule.POSSIBLE_ABRUPT_WIN, BracketRule.THREE_CARD_COMBO_USING_LIBRARY])
+
+    def test_possible_commander(self):
+        one, two, three = self._card(1), self._card(2), self._card(3)
+        commander = self._card(4, type_line='Legendary Creature — Human')
+        for cards, commanders, expected in (
+            ([(one, 1, False), (two, 1, False), (commander, 1, False)], None, True),
+            ([(one, 1, False), (two, 1, False), (three, 1, False)], None, False),
+            ([(one, 1, False), (commander, 1, False)], None, False),
+            ([(one, 1, False), (two, 1, False), (commander, 1, True)], None, False),
+            ([(one, 1, False), (two, 1, False), (commander, 1, False)], {commander}, False),
+        ):
+            with self.subTest(cards=[card.name for card, _, _ in cards], commanders=commanders):
+                variant, recipe = self._make_recipe(cards=cards)
+                result = estimate_bracket(cards={card: quantity for card, quantity, _ in cards}, commanders=commanders, included_variants=[(variant, recipe)])
+                self.assertEqual(result.combos[0].possible_commander, expected)
+
+    def test_verdicts_take_the_worst_of_their_reasons(self):
+        one, two = self._card(1), self._card(2)
+        game_changer = self._card(3, game_changer=True, game_changer_categories=['disruption'])
+        variant, recipe = self._make_recipe(cards=[(one, 1, False), (two, 1, False)], feature_status=Feature.Status.CONTEXTUAL, feature_name='Lock')
+        result = estimate_bracket(cards={one: 1, two: 1, game_changer: 1}, commanders=None, included_variants=[(variant, recipe)])
+        self.assertEqual(self._rules(result), [BracketRule.GAME_CHANGERS, BracketRule.LOCK, BracketRule.WEAK_TWO_CARD_COMBO])
+        self.assertEqual(self._verdicts(result), [BracketVerdict.NOT_ALLOWED, BracketVerdict.NOT_ALLOWED, BracketVerdict.JUDGEMENT_CALL, BracketVerdict.ALLOWED, BracketVerdict.ALLOWED])
+        self.assertEqual(result.bracket, 3)

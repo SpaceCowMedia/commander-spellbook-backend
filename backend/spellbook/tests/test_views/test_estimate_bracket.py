@@ -32,12 +32,14 @@ class EstimateBracketViewTests(SpellbookTestCaseWithSeeding):
             cards: Iterable[str],
             commanders: Iterable[str],
     ):
-        self.assertIn(result.bracket_tag, Variant.BracketTag.values)
-        cards_in_db = (Card.objects.get(name=name) for collection in (cards, commanders) for name in collection)
+        self.assertEqual([verdict.bracket for verdict in result.verdicts], [1, 2, 3, 4, 5])
+        cards_in_db = [Card.objects.get(name=name) for collection in (cards, commanders) for name in collection]
         if any(not c.legal_commander for c in cards_in_db):
-            self.assertEqual(result.bracket_tag, Variant.BracketTag.BANNED)
-        elif any(c.game_changer or c.extra_turn or c.mass_land_denial for c in cards_in_db):
-            self.assertNotIn(result.bracket_tag, [Variant.BracketTag.EXHIBITION, Variant.BracketTag.CORE])
+            self.assertIsNone(result.bracket)
+            self.assertIn('banned_card', [reason.rule for reason in result.reasons])
+        elif any(c.game_changer for c in cards_in_db):
+            self.assertEqual(result.verdicts[0].verdict, 'not_allowed')
+            self.assertGreaterEqual(result.bracket, 3)
         for classified_combo in result.combos:
             combo = classified_combo.combo
             for card in combo.uses:
@@ -54,7 +56,8 @@ class EstimateBracketViewTests(SpellbookTestCaseWithSeeding):
                 self.assertEqual(response.get('Content-Type'), 'application/json')
                 result = json.loads(response.content, object_hook=json_to_python_lambda)
                 self._check_result(result, set(), set())
-                self.assertEqual(result.bracket_tag, Variant.BracketTag.EXHIBITION)
+                self.assertEqual(result.bracket, 1)
+                self.assertEqual(result.reasons, [])
             with self.subTest('one card'):
                 card = Card.objects.get(number=self.c1_id)
                 if 'json' in content_type:
@@ -77,7 +80,7 @@ class EstimateBracketViewTests(SpellbookTestCaseWithSeeding):
                 self.assertEqual(response.status_code, status.HTTP_200_OK)
                 self.assertEqual(response.get('Content-Type'), 'application/json')
                 result = json.loads(response.content, object_hook=json_to_python_lambda)
-                self.assertEqual(result.bracket_tag, Variant.BracketTag.BANNED)
+                self.assertIsNone(result.bracket)
                 self.assertTrue(any(c.banned for c in result.cards))
                 self._check_result(result, cards, set())
             for card_set in powerset(legal_cards):
@@ -105,7 +108,8 @@ class EstimateBracketViewTests(SpellbookTestCaseWithSeeding):
                 self.assertEqual(response.status_code, status.HTTP_200_OK)
                 self.assertEqual(response.get('Content-Type'), 'application/json')
                 result = json.loads(response.content, object_hook=json_to_python_lambda)
-                self.assertEqual(result.bracket_tag, Variant.BracketTag.RUTHLESS)
+                self.assertIn('extra_turn_cards', [reason.rule for reason in result.reasons])
+                self.assertGreaterEqual(result.bracket, 4)
                 self.assertGreaterEqual(sum(c.quantity for c in result.cards if c.extra_turn), 2)
                 self._check_result(result, legal_cards, set())
 

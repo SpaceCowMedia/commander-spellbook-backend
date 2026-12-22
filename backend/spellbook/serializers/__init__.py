@@ -12,5 +12,5 @@ from .variant_serializer import VariantSerializer
 from .variant_suggestion_serializer import VariantSuggestionSerializer
 from .variant_update_suggestion_serializer import VariantUpdateSuggestionSerializer
 from .variant_alias_serializer import VariantAliasSerializer
-from .bracket_tag_serializer import BracketTagSerializer
+from .bracket_serializer import BracketReasonSerializer, BracketVerdictSerializer, serialized_verdicts
 from .salt_vote_serializer import SaltVoteSerializer

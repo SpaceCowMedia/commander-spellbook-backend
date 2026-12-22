@@ -92,7 +92,6 @@ class QueryExplanationTests(SpellbookTestCase):
         self.assertExplanation('salt>=.5', 'Combos that have an average salt score of 0.5 or more.')
         self.assertExplanation('variants<=2', 'Combos that have at most 2 variants.')
         self.assertExplanation('bracket<=3', 'Combos that are in bracket 3 or lower.')
-        self.assertExplanation('bracket:spicy', 'Combos that are tagged as “Spicy”.')
 
     def test_tag_terms(self):
         self.assertExplanation('is:infinite', 'Combos that produce an infinite loop.')

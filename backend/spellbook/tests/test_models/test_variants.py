@@ -1,7 +1,7 @@
 from django.test import TestCase
 from spellbook.tests.testing import SpellbookTestCaseWithSeeding
 from common.inspection import count_methods
-from spellbook.models import BracketRule, BracketVerdict, Card, PreSerializedSerializer, Template, Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, Feature, ZoneLocation, estimate_bracket, id_from_cards_and_templates_ids
+from spellbook.models import BracketRule, BracketVerdict, Card, PreSerializedSerializer, Template, TemplateMatch, Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, Feature, ZoneLocation, estimate_bracket, id_from_cards_and_templates_ids
 from spellbook.serializers import VariantSerializer
 from decimal import Decimal
 from urllib.parse import quote_plus
@@ -186,7 +186,7 @@ class EstimateBracketTests(TestCase):
         return variant, recipe
 
     def _card(self, pk: int, **fields) -> Card:
-        return Card.objects.create(pk=pk, name=f'Card {pk}', mana_value=1, oracle_text='', **{'type_line': 'Creature', 'legal_commander': True} | fields)
+        return Card.objects.create(pk=pk, name=f'Card {pk}', mana_value=1, **{'oracle_text': '', 'type_line': 'Creature', 'legal_commander': True} | fields)
 
     def _rules(self, result) -> list[str]:
         return [reason.rule for reason in result.reasons]
@@ -211,7 +211,8 @@ class EstimateBracketTests(TestCase):
     def test_command_zone_template_is_classified_as_arguable_not_sure(self):
         sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
         sure2 = Card.objects.create(pk=2, name='Sure Two', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
-        template = Template(pk=1, name='Commander Template', scryfall_query='o:test')
+        template = Template.objects.create(name='Commander Template')
+        TemplateMatch.objects.create(template=template, card=Card.objects.create(pk=3, name='Commander Card', mana_value=3, legal_commander=True, type_line='Legendary Creature — Human', oracle_text=''))
         variant, recipe = self._make_recipe(
             cards=[(sure1, 1, False), (sure2, 1, False)],
             templates=[(template, 1, ZoneLocation.COMMAND_ZONE, False)],
@@ -375,6 +376,39 @@ class EstimateBracketTests(TestCase):
                 for reason in result.reasons:
                     self.assertEqual(reason.combos, [variant.id])
                     self.assertEqual(reason.cards, [])
+
+    def test_a_possible_commander_has_to_lead_the_other_cards(self):
+        blue = self._card(1, identity='U')
+        colorless = self._card(2)
+        green_legend = self._card(3, type_line='Legendary Creature — Elf', identity='G')
+        green_partner = self._card(4, type_line='Legendary Creature — Elf', identity='G', oracle_text='Partner')
+        for name, cards, rules in (
+            ('a legend lacking a color of the others', [(blue, 1, False), (colorless, 1, False), (green_legend, 1, False)], []),
+            ('a partner lacking a color no partner brings', [(blue, 1, False), (colorless, 1, False), (green_partner, 1, False)], []),
+        ):
+            with self.subTest(name):
+                variant, recipe = self._make_recipe(cards=cards)
+                result = estimate_bracket(cards={card: 1 for card, _, _ in cards}, commanders=None, included_variants=[(variant, recipe)])
+                self.assertEqual(self._rules(result), rules)
+        self._card(5, type_line='Legendary Creature — Merfolk', identity='U', oracle_text='Partner')
+        variant, recipe = self._make_recipe(cards=[(blue, 1, False), (colorless, 1, False), (green_partner, 1, False)])
+        result = estimate_bracket(cards={blue: 1, colorless: 1, green_partner: 1}, commanders=None, included_variants=[(variant, recipe)])
+        self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER])
+
+    def test_a_template_in_the_command_zone_has_to_stand_for_a_commander_leading_the_other_cards(self):
+        blue = self._card(1, identity='U')
+        colorless = self._card(2)
+        green_legend = self._card(3, type_line='Legendary Creature — Elf', identity='G')
+        template = Template.objects.create(name='Your Commander')
+        TemplateMatch.objects.create(template=template, card=green_legend)
+        templates = [(template, 1, ZoneLocation.COMMAND_ZONE, False)]
+        variant, recipe = self._make_recipe(cards=[(blue, 1, False), (colorless, 1, False)], templates=templates)
+        result = estimate_bracket(cards={blue: 1, colorless: 1}, commanders=None, included_variants=[(variant, recipe)])
+        self.assertEqual(self._rules(result), [])
+        blue_legend = self._card(4, type_line='Legendary Creature — Merfolk', identity='U')
+        TemplateMatch.objects.create(template=template, card=blue_legend)
+        result = estimate_bracket(cards={blue: 1, colorless: 1}, commanders=None, included_variants=[(variant, recipe)])
+        self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER])
 
     def test_one_permanent_on_the_battlefield_is_a_win_from_one_permanent(self):
         one, two, three = self._card(1), self._card(2), self._card(3)

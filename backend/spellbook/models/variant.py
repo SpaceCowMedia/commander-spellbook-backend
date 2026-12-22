@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass
 from functools import cache
-from typing import Iterable, Sequence
+from typing import Collection, Iterable, Sequence
 from django.db import models, connection
 from django.dispatch import receiver
 from django.db.models.signals import post_save, pre_delete
@@ -13,7 +13,8 @@ from .explanation import Explanation
 from .recipe import Recipe
 from .mixins import BatchedUpdateModelMixin, ScryfallLinkMixin, PreSaveSerializedModelMixin, PreSaveSerializedManager
 from .card import Card, UsesCard
-from .template import Template
+from .template import Template, TemplateMatch
+from .commanders import CommanderPool
 from .feature import Feature
 from .ingredient import OrderedIngredient, ZoneLocation
 from .combo import Combo
@@ -255,8 +256,8 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
         templates: list[tuple['TemplateInVariant', Template]]
         features: list[tuple['FeatureProducedByVariant', Feature]]
 
-    def update_variant(self):
-        return self.update_variant_from_recipe(self.get_recipe())
+    def update_variant(self, commanders: CommanderPool | None = None):
+        return self.update_variant_from_recipe(self.get_recipe(), commanders)
 
     def get_recipe(self) -> 'Variant.Recipe':
         cards: dict[int, Card] = {c.number: c for c in self.uses.all() if c.number is not None}
@@ -270,6 +271,7 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
     def update_variant_from_recipe(
             self,
             recipe: 'Variant.Recipe',
+            commanders: CommanderPool | None = None,
     ) -> bool:
         previous_values = {field: getattr(self, field) for field in self.computed_fields()}
         self.update_recipe_from_memory(
@@ -310,6 +312,7 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
             cards={card: c.quantity for c, card in recipe.cards},
             commanders=None,
             included_variants=[(self, recipe)],
+            commander_pool=commanders,
         )
         self.bracket = estimate.bracket
         self.bracket_reasons = [reason.stored() for reason in estimate.reasons]
@@ -578,8 +581,20 @@ def lowest_open_bracket(verdicts: dict[int, BracketVerdict]) -> int | None:
     return next((bracket for bracket, verdict in verdicts.items() if verdict != BracketVerdict.NOT_ALLOWED), None)
 
 
-def can_be_commander(ingredient: 'CardInVariant | TemplateInVariant', piece: Card | Template) -> bool:
-    return isinstance(piece, Card) and piece.is_commander or isinstance(piece, Template) and ZoneLocation.COMMAND_ZONE in ingredient.zone_locations
+def load_commander_pool(recipes: Iterable[Variant.Recipe]) -> CommanderPool:
+    '''The commanders the bracket rules of the given recipes can count: the cards able to pair, and the cards each template in the command zone stands for.'''
+    recipes = list(recipes)
+    template_matches = {tiv.template_id: list[int]() for recipe in recipes for tiv, _ in recipe.templates if ZoneLocation.COMMAND_ZONE in tiv.zone_locations}
+    for template_id, card_pk in TemplateMatch.objects.filter(template_id__in=template_matches.keys()).order_by().values_list('template_id', 'card_id'):
+        template_matches[template_id].append(card_pk)
+    return CommanderPool.load([card for recipe in recipes for _, card in recipe.cards], template_matches)
+
+
+def can_be_commander(ingredient: 'CardInVariant | TemplateInVariant', piece: Card | Template, cards: Collection[Card], commander_pool: CommanderPool) -> bool:
+    '''Whether the piece can be the commander of a deck holding the given cards, alone or with a partner from the pool.'''
+    if isinstance(piece, Card):
+        return commander_pool.can_lead([(piece, 1)], [], cards)
+    return ZoneLocation.COMMAND_ZONE in ingredient.zone_locations and commander_pool.can_lead([], [(piece.pk, 1)], cards)
 
 
 def is_planeswalker(card: Card) -> bool:
@@ -624,8 +639,11 @@ class BracketEstimate:
     bracket: int | None
 
 
-def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, included_variants: Sequence[tuple[Variant, Variant.Recipe]]) -> BracketEstimate:
-    '''The verdict of each bracket on a list of cards, out of what those cards and the combos they make are.'''
+def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, included_variants: Sequence[tuple[Variant, Variant.Recipe]], commander_pool: CommanderPool | None = None) -> BracketEstimate:
+    '''The verdict of each bracket on a list of cards, out of what those cards and the combos they make are.
+    A piece counts as a possible commander only if it can lead the other cards of its combo, loading the pool for that when none is given.'''
+    if commander_pool is None:
+        commander_pool = load_commander_pool(recipe for _, recipe in included_variants)
     reason_cards: dict[BracketRule, list[str]] = {}
     reason_combos: dict[BracketRule, list[str]] = {}
     combos: list[ClassifiedCombo] = []
@@ -638,6 +656,7 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
         # the pieces that cannot start in hand or in the command zone, which only a board already built can hold
         board_pieces: list[CardInVariant | TemplateInVariant] = []
         pieces: list[tuple[CardInVariant | TemplateInVariant, Card | Template]] = [*recipe.cards, *recipe.templates]
+        combo_cards = [card for _, card in recipe.cards]
         for card_in_variant, card in pieces:
             if ZoneLocation.LIBRARY in card_in_variant.zone_locations:
                 library_cards += card_in_variant.quantity
@@ -646,7 +665,7 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
                 continue
             if ZoneLocation.HAND not in card_in_variant.zone_locations and ZoneLocation.COMMAND_ZONE not in card_in_variant.zone_locations:
                 board_pieces.append(card_in_variant)
-            if can_be_commander(card_in_variant, card) and (commanders is None or isinstance(card, Template)):
+            if (commanders is None or isinstance(card, Template)) and can_be_commander(card_in_variant, card, combo_cards, commander_pool):
                 commander_cards += card_in_variant.quantity
             else:
                 sure_cards += card_in_variant.quantity

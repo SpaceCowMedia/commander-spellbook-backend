@@ -3,6 +3,7 @@ from spellbook.models.card import Card, FeatureOfCard
 from spellbook.models.commanders import CommanderPool
 from spellbook.models.feature import Feature
 from spellbook.models.feature_attribute import FeatureAttribute
+from spellbook.models.ingredient import ZoneLocation
 from spellbook.models.combo import Combo, CardInCombo, TemplateInCombo, FeatureNeededInCombo, FeatureProducedInCombo, FeatureRemovedInCombo
 from spellbook.models.template import Template, TemplateMatch
 from spellbook.models.variant import Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, VariantOfCombo, VariantIncludesCombo
@@ -258,7 +259,7 @@ class Data:
         self.template_to_matched_card_pks = {t.id: list[int]() for t in templates}
         for template_id, card_pk in templatematches:
             self.template_to_matched_card_pks[template_id].append(card_pk)
-        self.commanders = CommanderPool.load(cards, {t.template_id: self.template_to_matched_card_pks[t.template_id] for t in templateincombos if t.must_be_commander})
+        self.commanders = CommanderPool.load(cards, {t.template_id: self.template_to_matched_card_pks[t.template_id] for t in templateincombos if t.must_be_commander or ZoneLocation.COMMAND_ZONE in t.zone_locations})
 
     def fetch_variants(self, ids) -> dict[str, Variant]:
         '''Hydrates full Variant model instances for the given ids, in chunks.'''

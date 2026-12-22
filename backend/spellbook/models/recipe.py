@@ -116,14 +116,16 @@ class Recipe(models.Model):
 
 def update_variants(**ingredient_filter) -> None:
     '''Recomputes every field a variant derives from the ingredient matched by the filter.'''
-    from .variant import Variant
+    from .variant import Variant, load_commander_pool
     # the ids are taken upfront, unordered, to load the recipes themselves in bounded batches
     variant_ids = list(Variant.objects.filter(**ingredient_filter).order_by().values_list('pk', flat=True))
     for i in range(0, len(variant_ids), DEFAULT_BATCH_SIZE):
         variants_to_save = []
         variants: models.QuerySet[Variant] = Variant.recipes_prefetched.filter(pk__in=variant_ids[i:i + DEFAULT_BATCH_SIZE]).order_by()
-        for variant in variants:
-            if variant.update_variant():
+        recipes = [(variant, variant.get_recipe()) for variant in variants]
+        commanders = load_commander_pool(variant_recipe for _, variant_recipe in recipes)
+        for variant, variant_recipe in recipes:
+            if variant.update_variant_from_recipe(variant_recipe, commanders):
                 variants_to_save.append(variant)
         Variant.objects.bulk_update(variants_to_save, fields=Variant.computed_fields(), batch_size=DEFAULT_BATCH_SIZE)
 

@@ -374,7 +374,7 @@ def _restore_variant(
         [(c, data.id_to_card[c.card_id]) for c in ordered_uses],
         [(t, data.id_to_template[t.template_id]) for t in ordered_requires],
         [(f, data.id_to_feature[f.feature_id]) for f in produced_features],
-    ))
+    ), data.commanders)
 
     save_item = VariantBulkSaveItem(
         variant=variant,

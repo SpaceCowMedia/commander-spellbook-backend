@@ -124,10 +124,10 @@ class EstimateBracketUnknownCommandersViewTests(SpellbookTestCaseWithSeeding):
         super().setUpTestData()
         cls.generate_and_publish_variants()
         cls.variant_id = id_from_cards_and_templates_ids([cls.c1_id, cls.c2_id, cls.c3_id], [])
-        # Make the deck's only commander-eligible card actually commander-eligible, and
+        # Make the deck's only commander-eligible card able to lead the others, and
         # drop the notable prerequisites so that the sure/arguable card split is the only
         # thing driving the two-card classification of that variant.
-        Card.objects.filter(number=cls.c3_id).update(type_line='Legendary Creature - Human', mana_value=3)
+        Card.objects.filter(number=cls.c3_id).update(type_line='Legendary Creature — Human', mana_value=3, identity='WUBRG')
         Variant.objects.update(notable_prerequisites='')
         cls.bulk_serialize_variants()
 

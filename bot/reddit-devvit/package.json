@@ -1,0 +1,26 @@
+{
+    "name": "spellbook-reddit-devvit-bot",
+    "description": "Commander Spellbook Reddit bot for the Reddit Developer Platform (Devvit).",
+    "private": true,
+    "type": "module",
+    "license": "MIT",
+    "engines": {
+        "node": ">=22.18"
+    },
+    "scripts": {
+        "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/server/index.cjs",
+        "watch": "npm run build -- --watch",
+        "check": "tsc",
+        "test": "node --test \"test/*.test.ts\""
+    },
+    "dependencies": {
+        "@devvit/web": "0.15.6",
+        "@space-cow-media/spellbook-client": "7.4.4"
+    },
+    "devDependencies": {
+        "@types/node": "22.20.7",
+        "devvit": "0.15.6",
+        "esbuild": "0.28.2",
+        "typescript": "7.0.2"
+    }
+}

@@ -30,7 +30,6 @@ class ClassifiedVariantSerializer(serializers.Serializer):
     definitely_two_card = serializers.BooleanField()
     library_cards = serializers.IntegerField(help_text='Copies of cards the combo starts from the library, which do not count as cards of the combo')
     from_hand = serializers.BooleanField(help_text='Whether every card of the combo can start in hand, in the command zone or in the library')
-    possible_commander = serializers.BooleanField()
     mass_land_denial = serializers.BooleanField()
     extra_turn = serializers.BooleanField()
     lock = serializers.BooleanField()

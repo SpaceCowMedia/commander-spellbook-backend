@@ -361,6 +361,7 @@ class EstimateBracketTests(TestCase):
             ('two contextual cards', {'cards': [(one, 1, False), (two, 1, False)], 'feature_status': Feature.Status.CONTEXTUAL}, [BracketRule.ARGUABLE_TWO_CARD_COMBO]),
             ('three cards', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)]}, []),
             ('two cards and a possible commander', {'cards': [(one, 1, False), (two, 1, False), (commander, 1, False)]}, [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER]),
+            ('two cards and a card that must be the commander', {'cards': [(one, 1, False), (two, 1, False), (commander, 1, True)]}, [BracketRule.TWO_CARD_COMBO]),
             ('a lock', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'feature_name': 'Lock'}, [BracketRule.LOCK]),
         ):
             with self.subTest(name):
@@ -397,21 +398,6 @@ class EstimateBracketTests(TestCase):
         recipe.cards[1][0].zone_locations = ZoneLocation.LIBRARY
         result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
         self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_LIBRARY_CARD, BracketRule.WIN_FROM_ONE_PERMANENT])
-
-    def test_possible_commander(self):
-        one, two, three = self._card(1), self._card(2), self._card(3)
-        commander = self._card(4, type_line='Legendary Creature — Human')
-        for cards, commanders, expected in (
-            ([(one, 1, False), (two, 1, False), (commander, 1, False)], None, True),
-            ([(one, 1, False), (two, 1, False), (three, 1, False)], None, False),
-            ([(one, 1, False), (commander, 1, False)], None, False),
-            ([(one, 1, False), (two, 1, False), (commander, 1, True)], None, False),
-            ([(one, 1, False), (two, 1, False), (commander, 1, False)], {commander}, False),
-        ):
-            with self.subTest(cards=[card.name for card, _, _ in cards], commanders=commanders):
-                variant, recipe = self._make_recipe(cards=cards)
-                result = estimate_bracket(cards={card: quantity for card, quantity, _ in cards}, commanders=commanders, included_variants=[(variant, recipe)])
-                self.assertEqual(result.combos[0].possible_commander, expected)
 
     def test_verdicts_take_the_worst_of_their_reasons(self):
         one, two = self._card(1), self._card(2)

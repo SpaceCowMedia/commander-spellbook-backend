@@ -582,15 +582,6 @@ def can_be_commander(ingredient: 'CardInVariant | TemplateInVariant', piece: Car
     return isinstance(piece, Card) and piece.is_commander or isinstance(piece, Template) and ZoneLocation.COMMAND_ZONE in ingredient.zone_locations
 
 
-def possible_commander(pieces: Iterable[tuple['CardInVariant | TemplateInVariant', Card | Template]]) -> bool:
-    '''Whether a combo no card has to be the commander of is three cards, one of which can be the commander.'''
-    pieces = list(pieces)
-    if any(ingredient.must_be_commander for ingredient, _ in pieces):
-        return False
-    counted = [(ingredient, piece) for ingredient, piece in pieces if ZoneLocation.LIBRARY not in ingredient.zone_locations]
-    return sum(ingredient.quantity for ingredient, _ in counted) == 3 and any(can_be_commander(ingredient, piece) for ingredient, piece in counted)
-
-
 def is_planeswalker(card: Card) -> bool:
     return CardType.PLANESWALKER in card.card_types[0]
 
@@ -616,7 +607,6 @@ class ClassifiedCombo:
     definitely_two_card: bool
     library_cards: int
     from_hand: bool
-    possible_commander: bool
     mass_land_denial: bool
     extra_turn: bool
     lock: bool
@@ -672,7 +662,6 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
             definitely_two_card=definitely_two_card,
             library_cards=library_cards,
             from_hand=from_hand,
-            possible_commander=commanders is None and possible_commander(pieces),
             mass_land_denial=variant.mass_land_denial,
             extra_turn=variant.extra_turn,
             lock=any('lock' in feature.name.lower() for _, feature in recipe.features),

@@ -36,7 +36,7 @@ class EstimateBracketViewTests(SpellbookTestCaseWithSeeding):
         cards_in_db = [Card.objects.get(name=name) for collection in (cards, commanders) for name in collection]
         if any(not c.legal_commander for c in cards_in_db):
             self.assertIsNone(result.bracket)
-            self.assertIn('banned_card', [reason.rule for reason in result.reasons])
+            self.assertIn('banned_cards', [reason.rule for reason in result.reasons])
         elif any(c.game_changer for c in cards_in_db):
             self.assertEqual(result.verdicts[0].verdict, 'not_allowed')
             self.assertGreaterEqual(result.bracket, 3)

@@ -298,7 +298,7 @@ class EstimateBracketTests(TestCase):
     def test_a_banned_card_is_allowed_nowhere(self):
         card = self._card(1, legal_commander=False)
         result = estimate_bracket(cards={card: 1}, commanders=None, included_variants=[])
-        self.assertEqual(self._rules(result), [BracketRule.BANNED_CARD])
+        self.assertEqual(self._rules(result), [BracketRule.BANNED_CARDS])
         self.assertEqual(result.reasons[0].cards, [card.name])
         self.assertEqual(self._verdicts(result), [BracketVerdict.NOT_ALLOWED] * 5)
         self.assertIsNone(result.bracket)
@@ -312,9 +312,9 @@ class EstimateBracketTests(TestCase):
             ({other: 4}, [BracketRule.MANY_GAME_CHANGERS], 4),
             ({other: 6}, [BracketRule.MANY_GAME_CHANGERS], 4),
             ({other: 7}, [BracketRule.TOO_MANY_GAME_CHANGERS], 5),
-            ({fast_mana: 1}, [BracketRule.FAST_MANA_GAME_CHANGER], 4),
-            ({fast_mana: 1, other: 2}, [BracketRule.FAST_MANA_GAME_CHANGER], 4),
-            ({fast_mana: 3, other: 1}, [BracketRule.FAST_MANA_GAME_CHANGER, BracketRule.MANY_GAME_CHANGERS], 4),
+            ({fast_mana: 1}, [BracketRule.FAST_MANA_GAME_CHANGERS], 4),
+            ({fast_mana: 1, other: 2}, [BracketRule.FAST_MANA_GAME_CHANGERS], 4),
+            ({fast_mana: 3, other: 1}, [BracketRule.FAST_MANA_GAME_CHANGERS, BracketRule.MANY_GAME_CHANGERS], 4),
             ({fast_mana: 4}, [BracketRule.MANY_GAME_CHANGERS, BracketRule.TOO_MANY_FAST_MANA_GAME_CHANGERS], 5),
         ):
             with self.subTest(cards={card.name: quantity for card, quantity in cards.items()}):
@@ -330,8 +330,8 @@ class EstimateBracketTests(TestCase):
             ({extra_turn: 1}, [], [BracketVerdict.ALLOWED] * 5),
             ({extra_turn: 2}, [BracketRule.EXTRA_TURN_CARDS], [BracketVerdict.NOT_ALLOWED] * 3 + [BracketVerdict.ALLOWED] * 2),
             ({repeatable: 1}, [BracketRule.EXTRA_TURN_CARDS], [BracketVerdict.NOT_ALLOWED] * 3 + [BracketVerdict.ALLOWED] * 2),
-            ({planeswalker: 1}, [BracketRule.WEAK_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
-            ({extra_turn: 1, planeswalker: 1}, [BracketRule.WEAK_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
+            ({planeswalker: 1}, [BracketRule.PLANESWALKER_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
+            ({extra_turn: 1, planeswalker: 1}, [BracketRule.PLANESWALKER_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
         ):
             with self.subTest(cards={card.name: quantity for card, quantity in cards.items()}):
                 result = estimate_bracket(cards=cards, commanders=None, included_variants=[])
@@ -345,7 +345,7 @@ class EstimateBracketTests(TestCase):
         self.assertEqual(self._rules(result), [BracketRule.MASS_LAND_DENIAL])
         self.assertEqual(result.bracket, 5)
         result = estimate_bracket(cards={planeswalker: 1}, commanders=None, included_variants=[])
-        self.assertEqual(self._rules(result), [BracketRule.WEAK_MASS_LAND_DENIAL])
+        self.assertEqual(self._rules(result), [BracketRule.PLANESWALKER_MASS_LAND_DENIAL])
         self.assertEqual(self._verdicts(result), [BracketVerdict.JUDGEMENT_CALL] * 4 + [BracketVerdict.ALLOWED])
         self.assertEqual(result.bracket, 1)
 
@@ -356,9 +356,9 @@ class EstimateBracketTests(TestCase):
             ('two cards on the battlefield', {'cards': [(one, 1, False), (two, 1, False)]}, [BracketRule.TWO_CARD_COMBO]),
             ('two cards from hand', {'cards': [(one, 1, False), (two, 1, False)], 'zone_locations': ZoneLocation.HAND}, [BracketRule.TWO_CARD_COMBO, BracketRule.WIN_FROM_HAND]),
             ('three cards from hand', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'zone_locations': ZoneLocation.HAND + ZoneLocation.GRAVEYARD}, [BracketRule.WIN_FROM_HAND]),
-            ('three cards from hand with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'zone_locations': ZoneLocation.HAND, 'notable_prerequisites': 'x'}, [BracketRule.POSSIBLE_ABRUPT_WIN]),
-            ('two cards with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False)], 'notable_prerequisites': 'x'}, [BracketRule.WEAK_TWO_CARD_COMBO]),
-            ('two contextual cards', {'cards': [(one, 1, False), (two, 1, False)], 'feature_status': Feature.Status.CONTEXTUAL}, [BracketRule.WEAK_TWO_CARD_COMBO]),
+            ('three cards from hand with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'zone_locations': ZoneLocation.HAND, 'notable_prerequisites': 'x'}, [BracketRule.WIN_FROM_HAND_WITH_PREREQUISITES]),
+            ('two cards with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False)], 'notable_prerequisites': 'x'}, [BracketRule.ARGUABLE_TWO_CARD_COMBO]),
+            ('two contextual cards', {'cards': [(one, 1, False), (two, 1, False)], 'feature_status': Feature.Status.CONTEXTUAL}, [BracketRule.ARGUABLE_TWO_CARD_COMBO]),
             ('three cards', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)]}, []),
             ('two cards and a possible commander', {'cards': [(one, 1, False), (two, 1, False), (commander, 1, False)]}, [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER]),
             ('a lock', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'feature_name': 'Lock'}, [BracketRule.LOCK]),
@@ -375,12 +375,12 @@ class EstimateBracketTests(TestCase):
                     self.assertEqual(reason.combos, [variant.id])
                     self.assertEqual(reason.cards, [])
 
-    def test_one_permanent_on_the_battlefield_is_a_possible_abrupt_win(self):
+    def test_one_permanent_on_the_battlefield_is_a_win_from_one_permanent(self):
         one, two, three = self._card(1), self._card(2), self._card(3)
         variant, recipe = self._make_recipe(cards=[(one, 1, False), (two, 1, False), (three, 1, False)], zone_locations=ZoneLocation.HAND)
         recipe.cards[0][0].zone_locations = ZoneLocation.BATTLEFIELD
         result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
-        self.assertEqual(self._rules(result), [BracketRule.POSSIBLE_ABRUPT_WIN])
+        self.assertEqual(self._rules(result), [BracketRule.WIN_FROM_ONE_PERMANENT])
         recipe.cards[1][0].zone_locations = ZoneLocation.BATTLEFIELD
         result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
         self.assertEqual(self._rules(result), [])
@@ -390,13 +390,13 @@ class EstimateBracketTests(TestCase):
         variant, recipe = self._make_recipe(cards=[(one, 1, False), (two, 1, False), (three, 1, False)])
         recipe.cards[2][0].zone_locations = ZoneLocation.LIBRARY
         result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
-        self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_USING_LIBRARY])
+        self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_LIBRARY_CARD])
         self.assertEqual(result.combos[0].library_cards, 1)
         self.assertTrue(result.combos[0].definitely_two_card)
         self.assertEqual(result.bracket, 1)
         recipe.cards[1][0].zone_locations = ZoneLocation.LIBRARY
         result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
-        self.assertEqual(self._rules(result), [BracketRule.POSSIBLE_ABRUPT_WIN, BracketRule.THREE_CARD_COMBO_USING_LIBRARY])
+        self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_LIBRARY_CARD, BracketRule.WIN_FROM_ONE_PERMANENT])
 
     def test_possible_commander(self):
         one, two, three = self._card(1), self._card(2), self._card(3)
@@ -418,6 +418,6 @@ class EstimateBracketTests(TestCase):
         game_changer = self._card(3, game_changer=True, game_changer_categories=['disruption'])
         variant, recipe = self._make_recipe(cards=[(one, 1, False), (two, 1, False)], feature_status=Feature.Status.CONTEXTUAL, feature_name='Lock')
         result = estimate_bracket(cards={one: 1, two: 1, game_changer: 1}, commanders=None, included_variants=[(variant, recipe)])
-        self.assertEqual(self._rules(result), [BracketRule.GAME_CHANGERS, BracketRule.LOCK, BracketRule.WEAK_TWO_CARD_COMBO])
+        self.assertEqual(self._rules(result), [BracketRule.ARGUABLE_TWO_CARD_COMBO, BracketRule.GAME_CHANGERS, BracketRule.LOCK])
         self.assertEqual(self._verdicts(result), [BracketVerdict.NOT_ALLOWED, BracketVerdict.NOT_ALLOWED, BracketVerdict.JUDGEMENT_CALL, BracketVerdict.ALLOWED, BracketVerdict.ALLOWED])
         self.assertEqual(result.bracket, 3)

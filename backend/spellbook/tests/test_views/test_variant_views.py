@@ -6,7 +6,7 @@ from django.urls import reverse
 from rest_framework import status
 from constants import SORTED_COLORS, BULK_VARIANTS_GZIP_URL
 from common.inspection import json_to_python_lambda
-from spellbook.models import Card, Template, Feature, Variant, CardInVariant, TemplateInVariant, Combo, VariantAlias, recompute_all_counts
+from spellbook.models import BracketRule, Card, Template, Feature, Variant, CardInVariant, TemplateInVariant, Combo, VariantAlias, recompute_all_counts
 from spellbook.views import VariantViewSet
 from spellbook.serializers import VariantSerializer
 from spellbook.transformers.variants_query_transformer import variants_query_parser
@@ -88,8 +88,6 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(variant_result.prices.cardmarket, str(v.price_cardmarket))
         self.assertEqual(variant_result.spoiler, v.spoiler)
         self.assertEqual(variant_result.bracket, v.bracket)
-        self.assertEqual([reason.rule for reason in variant_result.bracket_reasons], [reason['rule'] for reason in v.bracket_reasons])
-        self.assertEqual([verdict.bracket for verdict in variant_result.bracket_verdicts], [1, 2, 3, 4, 5])
         uses_list = [u.number for u in v.uses.all()]
         for u in variant_result.uses:
             card = u.card
@@ -172,11 +170,24 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(len(result.results), variant_count)
         for i in range(variant_count):
             self.variant_assertions(result.results[i])
+            self.assertFalse(hasattr(result.results[i], 'bracket_reasons'))
+            self.assertFalse(hasattr(result.results[i], 'bracket_verdicts'))
 
     def test_variants_detail_view(self):
+        reason = {'rule': BracketRule.TWO_CARD_COMBO.value, 'not_allowed': [1, 2, 3], 'judgement_call': [], 'cards': [], 'variants': [self.v1_id]}
+        Variant.objects.filter(pk=self.v1_id).update(bracket_reasons=[reason])
         response = self.client.get(reverse('variants-detail', args=[self.v1_id]), follow=True)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.get('Content-Type'), 'application/json')
+        result = json.loads(response.content)
+        self.assertEqual(result['bracketReasons'], [{'rule': 'two_card_combo', 'notAllowed': [1, 2, 3], 'judgementCall': [], 'cards': [], 'variants': [self.v1_id]}])
+        self.assertEqual(result['bracketVerdicts'], [
+            {'bracket': 1, 'verdict': 'not_allowed'},
+            {'bracket': 2, 'verdict': 'not_allowed'},
+            {'bracket': 3, 'verdict': 'not_allowed'},
+            {'bracket': 4, 'verdict': 'allowed'},
+            {'bracket': 5, 'verdict': 'allowed'},
+        ])
         result = json.loads(response.content, object_hook=json_to_python_lambda)
         self.assertEqual(result.id, self.v1_id)
         self.variant_assertions(result)

@@ -8,7 +8,7 @@ from .prices_serializer import PricesSerializer
 from .template_serializer import TemplateSerializer
 from .template_detail_serializer import TemplateDetailSerializer
 from .user_serializer import UserSerializer
-from .variant_serializer import VariantSerializer
+from .variant_serializer import VariantSerializer, VariantDetailSerializer, PreSerializedVariantDetailSerializer
 from .variant_suggestion_serializer import VariantSuggestionSerializer
 from .variant_update_suggestion_serializer import VariantUpdateSuggestionSerializer
 from .variant_alias_serializer import VariantAliasSerializer

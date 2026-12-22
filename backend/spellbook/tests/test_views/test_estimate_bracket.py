@@ -40,13 +40,11 @@ class EstimateBracketViewTests(SpellbookTestCaseWithSeeding):
         elif any(c.game_changer for c in cards_in_db):
             self.assertEqual(result.verdicts[0].verdict, 'not_allowed')
             self.assertGreaterEqual(result.bracket, 3)
-        for classified_combo in result.combos:
-            combo = classified_combo.combo
-            for card in combo.uses:
-                name = card.card.name
-                self.assertIn(name, cards or commanders)
-                if card.must_be_commander:
-                    self.assertIn(name, commanders)
+        for variant_id in {variant_id for reason in result.reasons for variant_id in reason.variants}:
+            for card_in_variant in CardInVariant.objects.filter(variant_id=variant_id).select_related('card'):
+                self.assertIn(card_in_variant.card.name, [*cards, *commanders])
+                if card_in_variant.must_be_commander:
+                    self.assertIn(card_in_variant.card.name, commanders)
 
     def test_estimate_bracket_views(self):
         for content_type in ['text/plain', 'application/json']:
@@ -81,7 +79,7 @@ class EstimateBracketViewTests(SpellbookTestCaseWithSeeding):
                 self.assertEqual(response.get('Content-Type'), 'application/json')
                 result = json.loads(response.content, object_hook=json_to_python_lambda)
                 self.assertIsNone(result.bracket)
-                self.assertTrue(any(c.banned for c in result.cards))
+                self.assertIn('banned_cards', [reason.rule for reason in result.reasons])
                 self._check_result(result, cards, set())
             for card_set in powerset(legal_cards):
                 with self.subTest('legal cards', cards=card_set):
@@ -93,7 +91,7 @@ class EstimateBracketViewTests(SpellbookTestCaseWithSeeding):
                     self.assertEqual(response.status_code, status.HTTP_200_OK)
                     self.assertEqual(response.get('Content-Type'), 'application/json')
                     result = json.loads(response.content, object_hook=json_to_python_lambda)
-                    self.assertFalse(any(c.banned for c in result.cards))
+                    self.assertNotIn('banned_cards', [reason.rule for reason in result.reasons])
                     self._check_result(result, card_set, set())
             with self.subTest('cards a template stands for as extra turns'):
                 # a template needs no classification of its own: the deck holds every card it was
@@ -108,9 +106,10 @@ class EstimateBracketViewTests(SpellbookTestCaseWithSeeding):
                 self.assertEqual(response.status_code, status.HTTP_200_OK)
                 self.assertEqual(response.get('Content-Type'), 'application/json')
                 result = json.loads(response.content, object_hook=json_to_python_lambda)
-                self.assertIn('extra_turn_cards', [reason.rule for reason in result.reasons])
+                extra_turn_cards = next(reason.cards for reason in result.reasons if reason.rule == 'extra_turn_cards')
+                self.assertCountEqual(extra_turn_cards, Card.objects.filter(name__in=legal_cards, extra_turn=True).values_list('name', flat=True))
+                self.assertTrue(set(extra_turn_cards) & set(t.matches.values_list('name', flat=True)))
                 self.assertGreaterEqual(result.bracket, 4)
-                self.assertGreaterEqual(sum(c.quantity for c in result.cards if c.extra_turn), 2)
                 self._check_result(result, legal_cards, set())
 
 
@@ -148,34 +147,22 @@ class EstimateBracketUnknownCommandersViewTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.get('Content-Type'), 'application/json')
         result = json.loads(response.content, object_hook=json_to_python_lambda)
-        combos = [c for c in result.combos if c.combo.id == self.variant_id]
-        self.assertEqual(len(combos), 1)
-        return combos[0]
+        return [reason.rule for reason in result.reasons if self.variant_id in reason.variants]
 
     def test_unknown_commanders_query_parameter(self):
         for content_type in ['text/plain', 'application/json']:
             with self.subTest('omitted', content_type=content_type):
-                combo = self._estimate(content_type)
-                self.assertFalse(combo.definitely_two_card)
-                self.assertFalse(combo.arguably_two_card)
+                self.assertEqual(self._estimate(content_type), [])
             for value in ['false', 'False', 'anything else']:
                 with self.subTest('not enabled', content_type=content_type, value=value):
-                    combo = self._estimate(content_type, unknown_commanders=value)
-                    self.assertFalse(combo.definitely_two_card)
-                    self.assertFalse(combo.arguably_two_card)
+                    self.assertEqual(self._estimate(content_type, unknown_commanders=value), [])
             for value in ['true', 'True', 'TRUE']:
                 with self.subTest('enabled', content_type=content_type, value=value):
-                    combo = self._estimate(content_type, unknown_commanders=value)
-                    self.assertFalse(combo.definitely_two_card)
-                    self.assertTrue(combo.arguably_two_card)
+                    self.assertEqual(self._estimate(content_type, unknown_commanders=value), ['three_card_combo_with_commander'])
             with self.subTest('enabled with commanders in the decklist', content_type=content_type):
-                combo = self._estimate(content_type, unknown_commanders='true', commanders=[self.commander_card])
-                self.assertTrue(combo.definitely_two_card)
-                self.assertTrue(combo.arguably_two_card)
+                self.assertEqual(self._estimate(content_type, unknown_commanders='true', commanders=[self.commander_card]), ['arguable_two_card_combo'])
             with self.subTest('omitted with commanders in the decklist', content_type=content_type):
-                combo = self._estimate(content_type, commanders=[self.commander_card])
-                self.assertTrue(combo.definitely_two_card)
-                self.assertTrue(combo.arguably_two_card)
+                self.assertEqual(self._estimate(content_type, commanders=[self.commander_card]), ['arguable_two_card_combo'])
 
     def test_unknown_commanders_filter_in_browsable_api(self):
         param = UnknownCommandersFilter.query_param
@@ -202,6 +189,8 @@ class EstimateBracketMustBeCommanderViewTests(SpellbookTestCaseWithSeeding):
         super().setUpTestData()
         cls.generate_and_publish_variants()
         cls.variant_id = id_from_cards_and_templates_ids([cls.c1_id, cls.c2_id, cls.c3_id, cls.c4_id, cls.c5_id, cls.c6_id], [])
+        # a combo shows up in the estimate only through the reasons it triggers
+        Variant.objects.filter(pk=cls.variant_id).update(extra_turn=True)
         cls.bulk_serialize_variants()
 
     def _combo_ids(self, content_type: str, commanders: Iterable[str] = (), unknown_commanders: str | None = None) -> list[str]:
@@ -220,7 +209,7 @@ class EstimateBracketMustBeCommanderViewTests(SpellbookTestCaseWithSeeding):
         response = self.client.post(reverse('estimate-bracket'), data, follow=True, content_type=content_type, query_params=query_params)  # type: ignore
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         result = json.loads(response.content, object_hook=json_to_python_lambda)
-        return [c.combo.id for c in result.combos]
+        return [variant_id for reason in result.reasons for variant_id in reason.variants]
 
     def test_combo_needing_another_commander_is_not_included(self):
         for content_type in ['text/plain', 'application/json']:

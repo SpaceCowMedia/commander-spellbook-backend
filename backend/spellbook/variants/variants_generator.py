@@ -18,7 +18,7 @@ from .generation_tracking import (
 )
 from spellbook.models import Combo, Variant, CardInVariant, TemplateInVariant
 from spellbook.models import VariantAlias, Ingredient, OrderedIngredient, FeatureProducedByVariant, VariantOfCombo, VariantIncludesCombo
-from spellbook.models import id_from_cards_and_templates_ids, DEFAULT_BATCH_SIZE, recompute_counts
+from spellbook.models import id_from_cards_and_templates_ids, DEFAULT_BATCH_SIZE, recompute_counts, refresh_contained_reasons
 from spellbook.models.constants import DEFAULT_CARD_LIMIT, DEFAULT_VARIANT_LIMIT, HIGHER_CARD_LIMIT, LOWER_VARIANT_LIMIT
 
 
@@ -760,6 +760,7 @@ def _generate_variants(
         to_delete = set[str]()
     log(f'Saving {len(new_id_set)} variants...')
     _perform_bulk_saves(data, to_bulk_create, to_bulk_update, to_delete, log, progress=lambda x, t: progress(85 + int(x / t * 10), 100))
+    log(f'Merged the reasons of the variants each variant contains, changing {refresh_contained_reasons()} variants.')
     progress(97, 100)
     log(f'Saved {len(new_id_set)} variants.')
     log(f'Added {len(added)} new variants.')

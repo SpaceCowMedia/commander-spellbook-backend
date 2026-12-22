@@ -1,7 +1,8 @@
 from django.test import TestCase
-from spellbook.tests.testing import SpellbookTestCaseWithSeeding
+from spellbook.tests.testing import SpellbookTestCaseWithSeeding, card_number, curated_card
 from common.inspection import count_methods
-from spellbook.models import BracketRule, BracketVerdict, Card, PreSerializedSerializer, Template, TemplateMatch, Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, Feature, ZoneLocation, estimate_bracket, id_from_cards_and_templates_ids
+from spellbook.models import BracketRule, BracketVerdict, Card, Combo, PreSerializedSerializer, Template, TemplateMatch, Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, Feature, ZoneLocation, VariantIncludesCombo, VariantOfCombo, estimate_bracket, id_from_cards_and_templates_ids, refresh_contained_reasons
+from spellbook.models.variant import BracketReason
 from spellbook.serializers import VariantSerializer
 from decimal import Decimal
 from urllib.parse import quote_plus
@@ -204,9 +205,7 @@ class EstimateBracketTests(TestCase):
             commanders=None,
             included_variants=[(variant, recipe)],
         )
-        combo = result.combos[0]
-        self.assertFalse(combo.definitely_two_card)
-        self.assertTrue(combo.arguably_two_card)
+        self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER])
 
     def test_command_zone_template_is_classified_as_arguable_not_sure(self):
         sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
@@ -222,9 +221,7 @@ class EstimateBracketTests(TestCase):
             commanders=None,
             included_variants=[(variant, recipe)],
         )
-        combo = result.combos[0]
-        self.assertFalse(combo.definitely_two_card)
-        self.assertTrue(combo.arguably_two_card)
+        self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER])
 
     def test_must_be_commander_card_and_template_are_excluded_entirely(self):
         sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
@@ -242,8 +239,7 @@ class EstimateBracketTests(TestCase):
                     commanders=None,
                     included_variants=[(variant, recipe)],
                 )
-                combo = result.combos[0]
-                self.assertTrue(combo.definitely_two_card)
+                self.assertEqual(self._rules(result), [BracketRule.TWO_CARD_COMBO])
 
     def test_plain_template_is_classified_as_sure(self):
         sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
@@ -257,8 +253,7 @@ class EstimateBracketTests(TestCase):
             commanders=None,
             included_variants=[(variant, recipe)],
         )
-        combo = result.combos[0]
-        self.assertTrue(combo.definitely_two_card)
+        self.assertEqual(self._rules(result), [BracketRule.TWO_CARD_COMBO])
 
     def test_commander_in_provided_commanders_set_is_excluded_entirely(self):
         sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
@@ -269,8 +264,7 @@ class EstimateBracketTests(TestCase):
             commanders={commander},
             included_variants=[(variant, recipe)],
         )
-        combo = result.combos[0]
-        self.assertTrue(combo.definitely_two_card)
+        self.assertEqual(self._rules(result), [BracketRule.TWO_CARD_COMBO, BracketRule.WIN_FROM_ONE_PERMANENT])
 
     def test_commander_eligible_card_not_in_commanders_set_is_classified_as_sure(self):
         sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
@@ -283,12 +277,10 @@ class EstimateBracketTests(TestCase):
             commanders={real_commander},
             included_variants=[(variant, recipe)],
         )
-        combo = result.combos[0]
         # With an explicit commanders set, the is_commander heuristic is disabled:
         # commander_eligible (not in the set) counts as a sure card, so the three
         # remaining sure cards make this neither a definite nor an arguable two-card combo.
-        self.assertFalse(combo.definitely_two_card)
-        self.assertFalse(combo.arguably_two_card)
+        self.assertEqual(self._rules(result), [])
 
     def test_no_cards_are_allowed_everywhere(self):
         result = estimate_bracket(cards={}, commanders=None, included_variants=[])
@@ -374,7 +366,7 @@ class EstimateBracketTests(TestCase):
                 )
                 self.assertEqual(self._rules(result), rules)
                 for reason in result.reasons:
-                    self.assertEqual(reason.combos, [variant.id])
+                    self.assertEqual(reason.variants, [variant.id])
                     self.assertEqual(reason.cards, [])
 
     def test_a_possible_commander_has_to_lead_the_other_cards(self):
@@ -426,8 +418,6 @@ class EstimateBracketTests(TestCase):
         recipe.cards[2][0].zone_locations = ZoneLocation.LIBRARY
         result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
         self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_LIBRARY_CARD])
-        self.assertEqual(result.combos[0].library_cards, 1)
-        self.assertTrue(result.combos[0].definitely_two_card)
         self.assertEqual(result.bracket, 1)
         recipe.cards[1][0].zone_locations = ZoneLocation.LIBRARY
         result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
@@ -441,3 +431,104 @@ class EstimateBracketTests(TestCase):
         self.assertEqual(self._rules(result), [BracketRule.ARGUABLE_TWO_CARD_COMBO, BracketRule.GAME_CHANGERS, BracketRule.LOCK])
         self.assertEqual(self._verdicts(result), [BracketVerdict.NOT_ALLOWED, BracketVerdict.NOT_ALLOWED, BracketVerdict.JUDGEMENT_CALL, BracketVerdict.ALLOWED, BracketVerdict.ALLOWED])
         self.assertEqual(result.bracket, 3)
+
+
+class ContainedBracketTests(TestCase):
+    def setUp(self):
+        self.one, self.two, self.three, self.four = (curated_card(name=f'Card {i}', oracle_text='', type_line='Creature') for i in range(1, 5))
+
+    def _reason(self, *variants: str, not_allowed=(1, 2, 3)) -> dict:
+        return {'rule': BracketRule.TWO_CARD_COMBO.value, 'not_allowed': list(not_allowed), 'judgement_call': [], 'cards': [], 'variants': list(variants)}
+
+    def _variant(self, id: str, cards: dict[Card, int], reasons: list[dict], status=Variant.Status.OK, of: Combo | None = None, includes: tuple[Combo, ...] = ()) -> Variant:
+        variant = Variant(id=id, status=status, bracket=1, bracket_reasons=reasons, mana_value_needed=0, description_line_count=0, prerequisites_line_count=0)
+        Variant.objects.bulk_create([variant], skip_pre_save=True)
+        CardInVariant.objects.bulk_create(CardInVariant(variant=variant, card_id=card_number(card), quantity=quantity, order=i) for i, (card, quantity) in enumerate(cards.items()))
+        if of is not None:
+            VariantOfCombo.objects.create(variant=variant, combo=of)
+        VariantIncludesCombo.objects.bulk_create(VariantIncludesCombo(variant=variant, combo=combo) for combo in includes)
+        return variant
+
+    def _brackets(self) -> dict[str, int | None]:
+        return dict(Variant.objects.values_list('pk', 'bracket'))
+
+    def _reasons(self, variant_id: str) -> list[dict]:
+        return Variant.objects.get(pk=variant_id).bracket_reasons
+
+    def test_a_variant_counts_the_public_variants_made_of_some_of_its_cards(self):
+        self._variant('whole', {self.one: 1, self.two: 1, self.three: 1}, [])
+        self._variant('part', {self.one: 1, self.two: 1}, [self._reason('part')])
+        self._variant('draft part', {self.two: 1, self.three: 1}, [self._reason('draft part', not_allowed=(1, 2, 3, 4))], status=Variant.Status.DRAFT)
+        self._variant('other', {self.three: 1}, [])
+        self.assertEqual(refresh_contained_reasons(), 3)
+        self.assertEqual(self._brackets(), {'whole': 4, 'part': 4, 'draft part': 5, 'other': 1})
+        self.assertEqual(self._reasons('whole'), [self._reason('part')])
+        self.assertEqual(refresh_contained_reasons(), 0)
+
+    def test_a_rule_names_every_combo_triggering_it(self):
+        card_reason = {'rule': BracketRule.BANNED_CARDS.value, 'not_allowed': [1, 2, 3, 4], 'judgement_call': [], 'cards': ['Card 3'], 'variants': []}
+        self._variant('whole', {self.one: 1, self.two: 1, self.three: 1}, [card_reason, self._reason('whole')])
+        self._variant('part', {self.one: 1, self.two: 1}, [self._reason('part')])
+        refresh_contained_reasons()
+        self.assertEqual(self._reasons('whole'), [card_reason, self._reason('part', 'whole')])
+        Variant.objects.filter(pk='part').update(bracket_reasons=[])
+        refresh_contained_reasons()
+        self.assertEqual(self._reasons('whole'), [card_reason, self._reason('whole')])
+
+    def test_a_part_needing_more_copies_is_not_contained(self):
+        self._variant('whole', {self.one: 1, self.two: 1}, [])
+        self._variant('part', {self.one: 2}, [self._reason('part')])
+        refresh_contained_reasons()
+        self.assertEqual(self._reasons('whole'), [])
+        self.assertEqual(self._brackets()['whole'], 1)
+
+    def test_a_variant_finds_its_parts_through_the_combos_it_includes(self):
+        combo = Combo.objects.create(status=Combo.Status.GENERATOR)
+        self._variant('whole', {self.one: 1, self.two: 1, self.three: 1}, [], includes=(combo,))
+        self._variant('part', {self.one: 1, self.two: 1}, [self._reason('part')], of=combo)
+        self._variant('other part', {self.two: 1, self.three: 1}, [self._reason('other part')])
+        self.assertEqual(refresh_contained_reasons(['whole']), 1)
+        self.assertEqual(self._reasons('whole'), [self._reason('part')])
+        self.assertEqual(self._brackets(), {'whole': 4, 'part': 1, 'other part': 1})
+
+    def test_a_changed_part_updates_the_variants_containing_it(self):
+        combo = Combo.objects.create(status=Combo.Status.GENERATOR)
+        self._variant('whole', {self.one: 1, self.two: 1, self.three: 1}, [], includes=(combo,))
+        self._variant('part', {self.one: 1, self.two: 1}, [self._reason('part')], of=combo, includes=(combo,))
+        self._variant('sibling', {self.one: 1, self.two: 1, self.four: 1}, [], status=Variant.Status.EXAMPLE, of=combo, includes=(combo,))
+        self.assertEqual(refresh_contained_reasons(['part'], containing=True), 3)
+        self.assertEqual(self._brackets(), {'whole': 4, 'part': 4, 'sibling': 4})
+        Variant.objects.filter(pk='part').update(bracket_reasons=[])
+        self.assertEqual(refresh_contained_reasons(['part'], containing=True), 3)
+        self.assertEqual(self._brackets(), {'whole': 1, 'part': 1, 'sibling': 1})
+
+    def test_a_part_leaving_the_public_statuses_leaves_the_variants_containing_it(self):
+        combo = Combo.objects.create(status=Combo.Status.GENERATOR)
+        self._variant('whole', {self.one: 1, self.two: 1, self.three: 1}, [], includes=(combo,))
+        self._variant('part', {self.one: 1, self.two: 1}, [self._reason('part')], of=combo, includes=(combo,))
+        refresh_contained_reasons()
+        self.assertEqual(self._brackets()['whole'], 4)
+        part = Variant.objects.get(pk='part')
+        part.status = Variant.Status.DRAFT
+        part.save()
+        self.assertEqual(self._reasons('whole'), [])
+        self.assertEqual(self._brackets()['whole'], 1)
+
+    def test_saving_a_card_that_changes_the_combo_reasons_of_a_part_updates_the_variants_containing_it(self):
+        combo = Combo.objects.create(status=Combo.Status.GENERATOR)
+        whole = self._variant('whole', {self.one: 1, self.two: 1, self.three: 1, self.four: 1}, [], includes=(combo,))
+        part = self._variant('part', {self.one: 1, self.two: 1, self.three: 1}, [], of=combo, includes=(combo,))
+        feature = Feature.objects.create(name='Infinite Test', status=Feature.Status.STANDALONE)
+        FeatureProducedByVariant.objects.bulk_create(FeatureProducedByVariant(variant=variant, feature=feature, quantity=1) for variant in (whole, part))
+        self.three.type_line = 'Legendary Creature — Human'
+        self.three.save()
+        expected = [BracketReason(BracketRule.THREE_CARD_COMBO_WITH_COMMANDER, cards=[], variants=['part']).stored()]
+        self.assertEqual(self._reasons('part'), expected)
+        self.assertEqual(self._reasons('whole'), expected)
+
+    def test_updating_a_variant_keeps_the_reasons_of_its_parts(self):
+        self._variant('whole', {self.one: 1, self.two: 1, self.three: 1}, [self._reason('part')])
+        whole = Variant.recipes_prefetched.get(pk='whole')
+        whole.update_variant()
+        self.assertEqual(whole.bracket_reasons, [self._reason('part')])
+        self.assertEqual(whole.bracket, 4)

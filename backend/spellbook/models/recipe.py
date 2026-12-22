@@ -116,18 +116,23 @@ class Recipe(models.Model):
 
 def update_variants(**ingredient_filter) -> None:
     '''Recomputes every field a variant derives from the ingredient matched by the filter.'''
-    from .variant import Variant, load_commander_pool
+    from .variant import Variant, TemplateInVariant, combo_reasons, commander_pool_for, refresh_contained_reasons
     # the ids are taken upfront, unordered, to load the recipes themselves in bounded batches
     variant_ids = list(Variant.objects.filter(**ingredient_filter).order_by().values_list('pk', flat=True))
+    commanders = commander_pool_for((), TemplateInVariant.objects.filter(variant_id__in=variant_ids).only('template_id', 'zone_locations'))
+    changed_combo_reasons = []
     for i in range(0, len(variant_ids), DEFAULT_BATCH_SIZE):
         variants_to_save = []
         variants: models.QuerySet[Variant] = Variant.recipes_prefetched.filter(pk__in=variant_ids[i:i + DEFAULT_BATCH_SIZE]).order_by()
-        recipes = [(variant, variant.get_recipe()) for variant in variants]
-        commanders = load_commander_pool(variant_recipe for _, variant_recipe in recipes)
-        for variant, variant_recipe in recipes:
-            if variant.update_variant_from_recipe(variant_recipe, commanders):
+        for variant in variants:
+            previous_combo_reasons = combo_reasons(variant.pk, variant.bracket_reasons)
+            if variant.update_variant_from_recipe(variant.get_recipe(), commanders):
                 variants_to_save.append(variant)
+                if combo_reasons(variant.pk, variant.bracket_reasons) != previous_combo_reasons:
+                    changed_combo_reasons.append(variant.pk)
         Variant.objects.bulk_update(variants_to_save, fields=Variant.computed_fields(), batch_size=DEFAULT_BATCH_SIZE)
+    # the variants containing one whose combo reasons stayed the same already hold them
+    refresh_contained_reasons(changed_combo_reasons, containing=True)
 
 
 def update_combo_names(**ingredient_filter) -> None:

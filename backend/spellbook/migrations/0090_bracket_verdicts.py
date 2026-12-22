@@ -40,7 +40,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='variant',
             name='bracket',
-            field=models.PositiveSmallIntegerField(editable=False, help_text='Lowest bracket that allows the variant or leaves it to a judgement call, none when no bracket does', null=True),
+            field=models.PositiveSmallIntegerField(editable=False, help_text='Lowest bracket that allows the variant or leaves it to a judgement call, none when no bracket does, counting the public variants made of some of its cards and templates', null=True),
         ),
         migrations.RunPython(fill_bracket_from_tag, reverse_code=migrations.RunPython.noop),
         migrations.RemoveField(

@@ -8,7 +8,7 @@ from .recipe import Recipe
 from .ingredient import ComboIngredient, OrderedIngredient, Ingredient, ZoneLocation
 from .feature_attribute import FeatureAttribute, WithFeatureAttributesMatcher
 from .combo import Combo, CardInCombo, TemplateInCombo, FeatureNeededInCombo, FeatureProducedInCombo, FeatureProducedInComboAttribute, FeatureRemovedInCombo
-from .variant import Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, VariantIncludesCombo, VariantOfCombo, BracketEstimate, BracketRule, BracketVerdict, bracket_verdicts, estimate_bracket, load_commander_pool
+from .variant import Variant, CardInVariant, TemplateInVariant, FeatureProducedByVariant, VariantIncludesCombo, VariantOfCombo, BracketEstimate, BracketRule, BracketVerdict, bracket_verdicts, estimate_bracket, load_commander_pool, refresh_contained_reasons
 from .variant_counts import recompute_counts, recompute_all_counts
 from .salt_vote import SaltVote, MAX_SALT, salt_window_start, live_salt_annotations, recompute_salt
 from .suggestion import Suggestion

@@ -496,6 +496,7 @@ class BracketVerdict(models.TextChoices):
 class BracketRule(models.TextChoices):
     BANNED_CARDS = 'banned_cards'
     CONTEXTUAL_TWO_CARD_COMBO = 'contextual_two_card_combo'
+    CONTEXTUAL_WIN_FROM_HAND = 'contextual_win_from_hand'
     CONTROL_ALL_OPPONENTS = 'control_all_opponents'
     CONTROL_SOME_OPPONENTS = 'control_some_opponents'
     EXTRA_TURN_CARDS = 'extra_turn_cards'
@@ -505,16 +506,15 @@ class BracketRule(models.TextChoices):
     LOCK = 'lock'
     MANY_GAME_CHANGERS = 'many_game_changers'
     MASS_LAND_DENIAL = 'mass_land_denial'
-    PLANESWALKER_EXTRA_TURNS = 'planeswalker_extra_turns'
-    PLANESWALKER_MASS_LAND_DENIAL = 'planeswalker_mass_land_denial'
     SKIP_TURNS = 'skip_turns'
     THREE_CARD_COMBO_WITH_COMMANDER = 'three_card_combo_with_commander'
     THREE_CARD_COMBO_WITH_LIBRARY_CARD = 'three_card_combo_with_library_card'
     TOO_MANY_FAST_MANA_GAME_CHANGERS = 'too_many_fast_mana_game_changers'
     TOO_MANY_GAME_CHANGERS = 'too_many_game_changers'
     TWO_CARD_COMBO = 'two_card_combo'
+    UNLIKELY_EXTRA_TURNS = 'unlikely_extra_turns'
+    UNLIKELY_MASS_LAND_DENIAL = 'unlikely_mass_land_denial'
     WIN_FROM_HAND = 'win_from_hand'
-    WIN_FROM_HAND_WITH_PREREQUISITES = 'win_from_hand_with_prerequisites'
     WIN_FROM_ONE_PERMANENT = 'win_from_one_permanent'
 
 
@@ -523,6 +523,7 @@ BRACKETS = (1, 2, 3, 4, 5)
 BRACKET_RULE_VERDICTS: dict[BracketRule, tuple[tuple[int, ...], tuple[int, ...]]] = {
     BracketRule.BANNED_CARDS: ((1, 2, 3, 4, 5), ()),
     BracketRule.CONTEXTUAL_TWO_CARD_COMBO: ((), (1, 2, 3)),
+    BracketRule.CONTEXTUAL_WIN_FROM_HAND: ((), (1, 2, 3)),
     BracketRule.CONTROL_ALL_OPPONENTS: ((1, 2, 3), ()),
     BracketRule.CONTROL_SOME_OPPONENTS: ((1, 2), (3,)),
     BracketRule.EXTRA_TURN_CARDS: ((1, 2, 3), ()),
@@ -532,16 +533,15 @@ BRACKET_RULE_VERDICTS: dict[BracketRule, tuple[tuple[int, ...], tuple[int, ...]]
     BracketRule.LOCK: ((1, 2), (3,)),
     BracketRule.MANY_GAME_CHANGERS: ((1, 2, 3), ()),
     BracketRule.MASS_LAND_DENIAL: ((1, 2, 3, 4), ()),
-    BracketRule.PLANESWALKER_EXTRA_TURNS: ((), (1, 2, 3)),
-    BracketRule.PLANESWALKER_MASS_LAND_DENIAL: ((), (1, 2, 3, 4)),
     BracketRule.SKIP_TURNS: ((1, 2), (3,)),
     BracketRule.THREE_CARD_COMBO_WITH_COMMANDER: ((), (1, 2, 3)),
     BracketRule.THREE_CARD_COMBO_WITH_LIBRARY_CARD: ((), (1, 2, 3)),
     BracketRule.TOO_MANY_FAST_MANA_GAME_CHANGERS: ((1, 2, 3, 4), ()),
     BracketRule.TOO_MANY_GAME_CHANGERS: ((1, 2, 3, 4), ()),
     BracketRule.TWO_CARD_COMBO: ((1, 2, 3), ()),
+    BracketRule.UNLIKELY_EXTRA_TURNS: ((), (1, 2, 3)),
+    BracketRule.UNLIKELY_MASS_LAND_DENIAL: ((), (1, 2, 3, 4)),
     BracketRule.WIN_FROM_HAND: ((1, 2, 3), ()),
-    BracketRule.WIN_FROM_HAND_WITH_PREREQUISITES: ((), (1, 2, 3)),
     BracketRule.WIN_FROM_ONE_PERMANENT: ((), (1, 2, 3)),
 }
 
@@ -754,11 +754,11 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
             if ZoneLocation.LIBRARY in card_in_variant.zone_locations:
                 library_cards += card_in_variant.quantity
                 continue
-            if commanders is not None and card in commanders or commanders is None and card_in_variant.must_be_commander:
-                continue
-            if ZoneLocation.HAND not in card_in_variant.zone_locations and ZoneLocation.COMMAND_ZONE not in card_in_variant.zone_locations:
+            # the official guidance counts the commander as a card, which players do not widely agree on, so it is an arguable one
+            is_commander = commanders is not None and card in commanders or commanders is None and card_in_variant.must_be_commander
+            if not is_commander and ZoneLocation.HAND not in card_in_variant.zone_locations and ZoneLocation.COMMAND_ZONE not in card_in_variant.zone_locations:
                 board_pieces.append(card_in_variant)
-            if (commanders is None or isinstance(card, Template)) and can_be_commander(card_in_variant, card, combo_cards, commander_pool):
+            if is_commander or (commanders is None or isinstance(card, Template)) and can_be_commander(card_in_variant, card, combo_cards, commander_pool):
                 commander_cards += card_in_variant.quantity
             else:
                 sure_cards += card_in_variant.quantity
@@ -775,9 +775,11 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
                 rules.append(BracketRule.THREE_CARD_COMBO_WITH_COMMANDER)
             else:
                 rules.append(BracketRule.CONTEXTUAL_TWO_CARD_COMBO)
-        if relevant and not board_pieces:
-            rules.append(BracketRule.WIN_FROM_HAND_WITH_PREREQUISITES if variant.notable_prerequisites else BracketRule.WIN_FROM_HAND)
-        elif relevant and len(board_pieces) == 1 and board_pieces[0].quantity == 1 and ZoneLocation.BATTLEFIELD in board_pieces[0].zone_locations:
+        if relevant and not variant.notable_prerequisites and not board_pieces:
+            rules.append(BracketRule.WIN_FROM_HAND)
+        elif borderline_relevant and not board_pieces:
+            rules.append(BracketRule.CONTEXTUAL_WIN_FROM_HAND)
+        elif borderline_relevant and len(board_pieces) == 1 and board_pieces[0].quantity == 1 and ZoneLocation.BATTLEFIELD in board_pieces[0].zone_locations:
             rules.append(BracketRule.WIN_FROM_ONE_PERMANENT)
         for rule, triggered in (
             (BracketRule.MASS_LAND_DENIAL, variant.mass_land_denial),
@@ -801,14 +803,14 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
     for rule, triggering_cards in (
         (BracketRule.BANNED_CARDS, [card for card in cards if not card.legal_commander]),
         (BracketRule.MASS_LAND_DENIAL, [card for card in cards if card.mass_land_denial and not is_planeswalker(card)]),
-        (BracketRule.PLANESWALKER_MASS_LAND_DENIAL, [card for card in cards if card.mass_land_denial and is_planeswalker(card)]),
+        (BracketRule.UNLIKELY_MASS_LAND_DENIAL, [card for card in cards if card.mass_land_denial and is_planeswalker(card)]),
         (BracketRule.TOO_MANY_GAME_CHANGERS, game_changers if game_changer_count >= 7 else []),
         (BracketRule.MANY_GAME_CHANGERS, game_changers if 4 <= game_changer_count <= 6 else []),
         (BracketRule.GAME_CHANGERS, game_changers if game_changer_count <= 3 and not fast_mana_game_changers else []),
         (BracketRule.TOO_MANY_FAST_MANA_GAME_CHANGERS, fast_mana_game_changers if fast_mana_game_changer_count >= 4 else []),
         (BracketRule.FAST_MANA_GAME_CHANGERS, fast_mana_game_changers if fast_mana_game_changer_count <= 3 else []),
         (BracketRule.EXTRA_TURN_CARDS, extra_turn_cards if sum(cards[card] for card in extra_turn_cards) >= 2 else []),
-        (BracketRule.PLANESWALKER_EXTRA_TURNS, [card for card in cards if card.extra_turn and is_planeswalker(card)]),
+        (BracketRule.UNLIKELY_EXTRA_TURNS, [card for card in cards if card.extra_turn and is_planeswalker(card)]),
     ):
         if triggering_cards:
             reason_cards[rule] = [card.name for card in triggering_cards]

@@ -223,7 +223,7 @@ class EstimateBracketTests(TestCase):
         )
         self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER])
 
-    def test_must_be_commander_card_and_template_are_excluded_entirely(self):
+    def test_must_be_commander_card_and_template_count_as_arguable_cards(self):
         sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
         sure2 = Card.objects.create(pk=2, name='Sure Two', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
         commander = Card.objects.create(pk=3, name='Commander Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
@@ -239,7 +239,7 @@ class EstimateBracketTests(TestCase):
                     commanders=None,
                     included_variants=[(variant, recipe)],
                 )
-                self.assertEqual(self._rules(result), [BracketRule.TWO_CARD_COMBO])
+                self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER])
 
     def test_plain_template_is_classified_as_sure(self):
         sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
@@ -255,16 +255,22 @@ class EstimateBracketTests(TestCase):
         )
         self.assertEqual(self._rules(result), [BracketRule.TWO_CARD_COMBO])
 
-    def test_commander_in_provided_commanders_set_is_excluded_entirely(self):
+    def test_commander_in_provided_commanders_set_counts_as_an_arguable_card(self):
         sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
-        commander = Card.objects.create(pk=2, name='Commander Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
-        variant, recipe = self._make_recipe(cards=[(sure1, 1, False), (commander, 1, False)])
-        result = estimate_bracket(
-            cards={sure1: 1, commander: 1},
-            commanders={commander},
-            included_variants=[(variant, recipe)],
-        )
-        self.assertEqual(self._rules(result), [BracketRule.TWO_CARD_COMBO, BracketRule.WIN_FROM_ONE_PERMANENT])
+        sure2 = Card.objects.create(pk=2, name='Sure Two', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
+        commander = Card.objects.create(pk=3, name='Commander Card', mana_value=3, legal_commander=True, type_line='Legendary Creature - Human', oracle_text='')
+        for cards, rules in (
+            ([sure1, commander], [BracketRule.TWO_CARD_COMBO, BracketRule.WIN_FROM_ONE_PERMANENT]),
+            ([sure1, sure2, commander], [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER]),
+        ):
+            with self.subTest(cards=cards):
+                variant, recipe = self._make_recipe(cards=[(card, 1, False) for card in cards])
+                result = estimate_bracket(
+                    cards=dict.fromkeys(cards, 1),
+                    commanders={commander},
+                    included_variants=[(variant, recipe)],
+                )
+                self.assertEqual(self._rules(result), rules)
 
     def test_commander_eligible_card_not_in_commanders_set_is_classified_as_sure(self):
         sure1 = Card.objects.create(pk=1, name='Sure One', mana_value=1, legal_commander=True, type_line='Creature', oracle_text='')
@@ -321,8 +327,8 @@ class EstimateBracketTests(TestCase):
         for cards, rules, verdicts in (
             ({extra_turn: 1}, [], [BracketVerdict.ALLOWED] * 5),
             ({extra_turn: 2}, [BracketRule.EXTRA_TURN_CARDS], [BracketVerdict.NOT_ALLOWED] * 3 + [BracketVerdict.ALLOWED] * 2),
-            ({planeswalker: 1}, [BracketRule.PLANESWALKER_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
-            ({extra_turn: 1, planeswalker: 1}, [BracketRule.PLANESWALKER_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
+            ({planeswalker: 1}, [BracketRule.UNLIKELY_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
+            ({extra_turn: 1, planeswalker: 1}, [BracketRule.UNLIKELY_EXTRA_TURNS], [BracketVerdict.JUDGEMENT_CALL] * 3 + [BracketVerdict.ALLOWED] * 2),
         ):
             with self.subTest(cards={card.name: quantity for card, quantity in cards.items()}):
                 result = estimate_bracket(cards=cards, commanders=None, included_variants=[])
@@ -336,7 +342,7 @@ class EstimateBracketTests(TestCase):
         self.assertEqual(self._rules(result), [BracketRule.MASS_LAND_DENIAL])
         self.assertEqual(result.bracket, 5)
         result = estimate_bracket(cards={planeswalker: 1}, commanders=None, included_variants=[])
-        self.assertEqual(self._rules(result), [BracketRule.PLANESWALKER_MASS_LAND_DENIAL])
+        self.assertEqual(self._rules(result), [BracketRule.UNLIKELY_MASS_LAND_DENIAL])
         self.assertEqual(self._verdicts(result), [BracketVerdict.JUDGEMENT_CALL] * 4 + [BracketVerdict.ALLOWED])
         self.assertEqual(result.bracket, 1)
 
@@ -347,12 +353,14 @@ class EstimateBracketTests(TestCase):
             ('two cards on the battlefield', {'cards': [(one, 1, False), (two, 1, False)]}, [BracketRule.TWO_CARD_COMBO]),
             ('two cards from hand', {'cards': [(one, 1, False), (two, 1, False)], 'zone_locations': ZoneLocation.HAND}, [BracketRule.TWO_CARD_COMBO, BracketRule.WIN_FROM_HAND]),
             ('three cards from hand', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'zone_locations': ZoneLocation.HAND + ZoneLocation.GRAVEYARD}, [BracketRule.WIN_FROM_HAND]),
-            ('three cards from hand with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'zone_locations': ZoneLocation.HAND, 'notable_prerequisites': 'x'}, [BracketRule.WIN_FROM_HAND_WITH_PREREQUISITES]),
+            ('three cards from hand with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'zone_locations': ZoneLocation.HAND, 'notable_prerequisites': 'x'}, [BracketRule.CONTEXTUAL_WIN_FROM_HAND]),
+            ('three contextual cards from hand', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'zone_locations': ZoneLocation.HAND, 'feature_status': Feature.Status.CONTEXTUAL}, [BracketRule.CONTEXTUAL_WIN_FROM_HAND]),
+            ('one contextual permanent', {'cards': [(one, 1, False)], 'feature_status': Feature.Status.CONTEXTUAL}, [BracketRule.CONTEXTUAL_TWO_CARD_COMBO, BracketRule.WIN_FROM_ONE_PERMANENT]),
             ('two cards with a notable prerequisite', {'cards': [(one, 1, False), (two, 1, False)], 'notable_prerequisites': 'x'}, [BracketRule.CONTEXTUAL_TWO_CARD_COMBO]),
             ('two contextual cards', {'cards': [(one, 1, False), (two, 1, False)], 'feature_status': Feature.Status.CONTEXTUAL}, [BracketRule.CONTEXTUAL_TWO_CARD_COMBO]),
             ('three cards', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)]}, []),
             ('two cards and a possible commander', {'cards': [(one, 1, False), (two, 1, False), (commander, 1, False)]}, [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER]),
-            ('two cards and a card that must be the commander', {'cards': [(one, 1, False), (two, 1, False), (commander, 1, True)]}, [BracketRule.TWO_CARD_COMBO]),
+            ('two cards and a card that must be the commander', {'cards': [(one, 1, False), (two, 1, False), (commander, 1, True)]}, [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER]),
             ('a lock', {'cards': [(one, 1, False), (two, 1, False), (three, 1, False)], 'feature_name': 'Lock'}, [BracketRule.LOCK]),
         ):
             with self.subTest(name):

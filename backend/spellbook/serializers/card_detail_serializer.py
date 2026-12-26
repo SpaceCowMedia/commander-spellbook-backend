@@ -69,6 +69,7 @@ class CardDetailSerializer(CardSerializer):
             'latest_printing_date',
             'reprinted',
             'game_changer',
+            'game_changer_categories',
             'tutor',
             'mass_land_denial',
             'extra_turn',

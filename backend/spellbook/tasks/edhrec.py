@@ -2,7 +2,7 @@ import json
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from constants import FILES_URL
-from spellbook.models import Variant
+from spellbook.models import Variant, load_commander_pool
 
 
 def edhrec():
@@ -49,6 +49,8 @@ def edhrec():
 
 def update_variants(variants: list[Variant], edhrec: dict[str, dict]):
     variants_to_save: list[Variant] = []
+    recipes = {variant.pk: variant.get_recipe() for variant in variants}
+    commanders = load_commander_pool(recipes.values())
     for variant in variants:
         updated = False
         # Update with EDHREC data
@@ -61,7 +63,7 @@ def update_variants(variants: list[Variant], edhrec: dict[str, dict]):
             variant.popularity = None
             updated = True
         # Update with card data
-        if variant.update_variant():
+        if variant.update_variant_from_recipe(recipes[variant.pk], commanders):
             updated = True
         # Save if updated
         if updated:

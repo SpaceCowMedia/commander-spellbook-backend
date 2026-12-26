@@ -1,44 +1,23 @@
-from django.db.models import QuerySet
 from djangorestframework_camel_case.render import CamelCaseJSONRenderer
 from rest_framework import parsers, serializers
 from rest_framework.response import Response
 from rest_framework.request import Request
-from drf_spectacular.utils import extend_schema, OpenApiParameter
-from spellbook.models import Card, Variant, estimate_bracket
-from spellbook.serializers import CardSerializer, VariantSerializer, BracketTagSerializer
+from drf_spectacular.utils import extend_schema, extend_schema_field, OpenApiParameter
+from spellbook.models import BracketEstimate, Card, Variant, estimate_bracket
+from spellbook.serializers import BracketReasonSerializer, BracketVerdictSerializer, serialized_verdicts
 from website.views import PlainTextDeckListParser
 from .filters import AbstractBooleanFilter
 from .utils import DecklistAPIView, FilterFormBrowsableAPIRenderer, find_variants
 
 
-class ClassifiedCardSerializer(serializers.Serializer):
-    card = CardSerializer()
-    quantity = serializers.IntegerField()
-    banned = serializers.BooleanField()
-    game_changer = serializers.BooleanField()
-    mass_land_denial = serializers.BooleanField()
-    extra_turn = serializers.BooleanField()
-
-
-class ClassifiedVariantSerializer(serializers.Serializer):
-    combo = VariantSerializer()
-    relevant = serializers.BooleanField()
-    borderline_relevant = serializers.BooleanField()
-    arguably_two_card = serializers.BooleanField()
-    definitely_two_card = serializers.BooleanField()
-    speed = serializers.IntegerField()
-    mass_land_denial = serializers.BooleanField()
-    extra_turn = serializers.BooleanField()
-    lock = serializers.BooleanField()
-    skip_turns = serializers.BooleanField()
-    control_all_opponents = serializers.BooleanField()
-    control_some_opponents = serializers.BooleanField()
-
-
 class EstimateBracketResultSerializer(serializers.Serializer):
-    bracket_tag = BracketTagSerializer()
-    cards = serializers.ListField(child=ClassifiedCardSerializer())
-    combos = serializers.ListField(child=ClassifiedVariantSerializer())
+    bracket = serializers.IntegerField(allow_null=True, help_text='Lowest bracket that allows the deck or leaves it to a judgement call, none when no bracket does')
+    verdicts = serializers.SerializerMethodField()
+    reasons = serializers.ListField(child=BracketReasonSerializer())
+
+    @extend_schema_field(BracketVerdictSerializer(many=True))
+    def get_verdicts(self, obj: BracketEstimate):
+        return serialized_verdicts(obj.verdicts)
 
 
 class UnknownCommandersFilter(AbstractBooleanFilter):
@@ -55,6 +34,15 @@ class EstimateBracketView(DecklistAPIView):
     renderer_classes = [CamelCaseJSONRenderer, FilterFormBrowsableAPIRenderer]
     filter_backends = [UnknownCommandersFilter]
     response = EstimateBracketResultSerializer
+    deck_card_fields = (
+        *DecklistAPIView.deck_card_fields,
+        'extra_turn',
+        'game_changer',
+        'game_changer_categories',
+        'legal_commander',
+        'mass_land_denial',
+        'type_line'
+    )
     parameters = [
         OpenApiParameter(
             name=UnknownCommandersFilter.query_param,
@@ -63,11 +51,6 @@ class EstimateBracketView(DecklistAPIView):
             description=UnknownCommandersFilter.description,
         ),
     ]
-
-    def deck_cards(self) -> QuerySet[Card]:
-        # the whole row: these cards are classified and serialized back, so reading them narrower here
-        # would only cost a second read of the same rows
-        return Card.objects.all()
 
     @extend_schema(request=DecklistAPIView.request, parameters=parameters, responses=response)
     def get(self, request: Request) -> Response:

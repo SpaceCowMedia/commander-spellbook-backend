@@ -67,6 +67,10 @@ def keyword_filter(value: ScryfallValue) -> Q:
     return Q(keywords__icontains=f'"{value.value}"')
 
 
+def game_changer_category_filter(value: ScryfallValue) -> Q:
+    return Q(game_changer_categories__icontains=f'"{value.value}"')
+
+
 def produced_mana_condition(operator: str, target: str | int) -> Q:
     '''The kinds of mana a card makes compared to the ones named, as one set to another, or their number
     compared to a count.

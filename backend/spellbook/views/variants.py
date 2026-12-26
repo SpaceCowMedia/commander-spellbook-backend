@@ -7,12 +7,12 @@ from django.template import loader
 from rest_framework import viewsets, serializers, filters
 from django_filters.rest_framework import DjangoFilterBackend, FilterSet
 from django_filters.filters import CharFilter
-from drf_spectacular.utils import extend_schema, inline_serializer
+from drf_spectacular.utils import extend_schema, extend_schema_view, inline_serializer
 from api_docs import VARIANTS_DESCRIPTION
 from spellbook.models import Combo, Variant, PreSerializedSerializer
 from spellbook.models.utils import has_random_in_order_by, remove_duplicates_in_order_by, remove_random_from_order_by
 from spellbook.models.variant import DEFAULT_VIEW_ORDERING
-from spellbook.serializers import VariantSerializer
+from spellbook.serializers import VariantSerializer, VariantDetailSerializer, PreSerializedVariantDetailSerializer
 from .filters import SpellbookQueryFilter, OrderingFilterWithNullsLast
 
 
@@ -123,6 +123,7 @@ class VariantFilterSet(FilterSet):
         'q': serializers.ListSerializer(child=serializers.CharField(), required=False),
     })
 })
+@extend_schema_view(retrieve=extend_schema(responses=VariantDetailSerializer))
 class VariantViewSet(viewsets.ReadOnlyModelViewSet):
     __doc__ = VARIANTS_DESCRIPTION
     queryset = Variant.serialized_objects
@@ -145,10 +146,16 @@ class VariantViewSet(viewsets.ReadOnlyModelViewSet):
         'result_count',
         'card_count',
         'variant_count',
+        'bracket',
         'created',
         'updated',
         '?'
     ]
+
+    def get_serializer_class(self):
+        if self.action == 'retrieve':
+            return PreSerializedVariantDetailSerializer
+        return super().get_serializer_class()
 
     def paginate_queryset(self, queryset):
         page = super().paginate_queryset(queryset)

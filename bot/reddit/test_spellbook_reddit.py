@@ -96,7 +96,7 @@ class RedditBotTests(IsolatedAsyncioTestCase):
         combo_of_the_day = sample('WebsiteProperty', unexpected_fields=True)
         combo_of_the_day.update(key='combo_of_the_day', value='1-2')
         self.backend.respond('GET', '/properties/combo_of_the_day/', combo_of_the_day)
-        self.backend.respond('GET', '/variants/1-2/', variant_sample(id='1-2', cards=['A', 'B'], results=['Win'], spoiler=True))
+        self.backend.respond('GET', '/variants/1-2/', variant_sample(id='1-2', cards=['A', 'B'], results=['Win'], spoiler=True, detail=True))
         submission = MagicMock(reply=AsyncMock())
         subreddit = MagicMock(submit=AsyncMock(return_value=submission))
         reddit = MagicMock(subreddit=AsyncMock(return_value=subreddit))

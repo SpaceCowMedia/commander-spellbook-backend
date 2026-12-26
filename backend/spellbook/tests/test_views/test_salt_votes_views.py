@@ -168,7 +168,9 @@ class SaltVoteViewsTests(SpellbookTestCaseWithSeeding):
         self.assertSetEqual(self.queue_ids(limit=50), expected)
         for variant in self.parse(self.queue(limit=50)):
             with self.subTest(variant=variant.id):
-                self.assertEqual(variant, self.parse(self.client.get(reverse('variants-detail', args=[variant.id]), follow=True)))
+                detail = self.parse(self.client.get(reverse('variants-detail', args=[variant.id]), follow=True))
+                del detail.bracket_verdicts, detail.bracket_reasons
+                self.assertEqual(variant, detail)
 
     def test_queue_leaves_out_recent_votes(self):
         self.client.force_login(self.voter)

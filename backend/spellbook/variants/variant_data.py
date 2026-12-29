@@ -36,6 +36,7 @@ class VariantRow:
     id: str
     status: str
     name: str
+    published: bool
 
 
 @dataclass(frozen=True, slots=True)

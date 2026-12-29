@@ -932,6 +932,7 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(VariantAlias.objects.count(), 0)
         for v in [v1, v2, v3, v4]:
             v.status = Variant.Status.OK
+            v.published = True
             v.save()
         data = Data()
         added, deleted = sync_variant_aliases(
@@ -971,6 +972,33 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(added, 0)
         self.assertEqual(deleted, 0)
         self.assertEqual(VariantAlias.objects.count(), 0)
+
+    def test_sync_variant_aliases_for_once_public_variants(self):
+        self.generate_variants()
+        v: Variant = Variant.objects.first()  # type: ignore
+        for status in Variant.Status:
+            for published in (False, True):
+                with self.subTest(status=status, published=published):
+                    VariantAlias.objects.all().delete()
+                    Variant.objects.filter(pk=v.pk).update(status=status, published=published)
+                    added, _ = sync_variant_aliases(Data(), set(), {v.pk})
+                    self.assertEqual(added, int(published))
+                    self.assertEqual(VariantAlias.objects.filter(pk=v.pk).exists(), published)
+
+    def test_combo_deletion_leaves_aliases_for_once_public_variants(self):
+        for published in (False, True):
+            with self.subTest(published=published):
+                combo = Combo.objects.create(status=Combo.Status.GENERATOR)
+                combo.cardincombo_set.create(card_id=self.c1_id, order=1, zone_locations=ZoneLocation.BATTLEFIELD)
+                combo.produces.add(Feature.objects.create(name=f'Payoff {published}', status=Feature.Status.STANDALONE))
+                generate_variants()
+                v: Variant = Variant.objects.get(of=combo)
+                self.assertSequenceEqual(v.of.all(), [combo])
+                Variant.objects.filter(pk=v.pk).update(status=Variant.Status.OK, published=published)
+                combo.delete()
+                generate_variants()
+                self.assertFalse(Variant.objects.filter(pk=v.pk).exists())
+                self.assertEqual(VariantAlias.objects.filter(pk=v.pk).exists(), published)
 
     def test_text_field_composition(self):
         c = Combo.objects.create(mana_needed='{1}{U}', status=Combo.Status.GENERATOR, easy_prerequisites='A', notable_prerequisites='A')

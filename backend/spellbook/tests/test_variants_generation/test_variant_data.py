@@ -78,7 +78,7 @@ class VariantDataTests(SpellbookTestCaseWithSeeding):
         v.save()
         data = Data()
         self.assertEqual(set(v.id for v in data.id_to_variant.values()), set(Variant.objects.values_list('id', flat=True)))
-        self.assertDictEqual(data.id_to_variant, {v.id: VariantRow(v.id, v.status, v.name) for v in Variant.objects.all()})
+        self.assertDictEqual(data.id_to_variant, {v.id: VariantRow(v.id, v.status, v.name, v.published) for v in Variant.objects.all()})
         self.assertDictEqual(data.variant_to_cards, {v.id: set(map(card_in_variant_row, v.cardinvariant_set.all())) for v in Variant.objects.all()})
         self.assertDictEqual(data.variant_to_templates, {v.id: set(map(template_in_variant_row, v.templateinvariant_set.all())) for v in Variant.objects.all()})
         self.assertDictEqual(data.variant_to_of_sets, {v.id: {VariantOfComboRow(of.id, of.combo_id, of.variant_id) for of in v.variantofcombo_set.all()} for v in Variant.objects.all()})

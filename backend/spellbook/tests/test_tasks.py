@@ -7,11 +7,14 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.db.models import QuerySet
 from django.tasks import TaskResult, TaskResultStatus
+from django.test import override_settings
 from multiprocessing_utils import split_into_chunks
+from requests import Response
 from spellbook.models import Combo, SaltVote, Variant, VariantAlias, recompute_all_counts
 from spellbook.serializers import VariantSerializer
 from constants import VARIANTS_FILE_NAME
 from spellbook.tasks import combo_of_the_day_task, generate_variants_task, export_variants_task, update_variants_task, notify_task, EventNotification
+from spellbook.tasks.discord_webhook import discord_webhook
 from spellbook.tasks.export_variants import build_document, export_variants_chunk, export_variant_aliases_chunk
 from website.models import COMBO_OF_THE_DAY_PROPERTY, WebsiteProperty
 from .testing import SpellbookTestCaseWithSeeding
@@ -208,6 +211,28 @@ class TasksTest(SpellbookTestCaseWithSeeding):
             result = notify_task.enqueue(event=EventNotification.variant_updated, identifiers=[example.id])
             self.assertEqual(result.status, TaskResultStatus.SUCCESSFUL)
             webhook.assert_called_once_with('The following example combo has been updated:\n' + line(example))
+
+    @override_settings(DISCORD_WEBHOOK_URL='https://discord.test/webhook')
+    def test_discord_webhook_failures(self):
+        def response(status_code: int, content: dict) -> Response:
+            result = Response()
+            result.status_code = status_code
+            result._content = json.dumps(content).encode()
+            result.headers['Via'] = '1.1 google'
+            return result
+        sent = response(200, {'id': '1'})
+        rate_limited = response(429, {'message': 'You are being rate limited.', 'retry_after': 0.3, 'global': False})
+        with self.subTest('a rate limited message is sent again after the requested pause'):
+            with patch('requests.post', side_effect=[sent, rate_limited, sent, sent]) as post, patch('time.sleep') as sleep:
+                discord_webhook('\n'.join(letter * 1500 for letter in 'abc'))
+            self.assertEqual([call.kwargs['json']['content'][0] for call in post.call_args_list], ['a', 'b', 'b', 'c'])
+            sleep.assert_called_once()
+            self.assertGreaterEqual(sleep.call_args.args[0], 0.3)
+        with self.subTest('any other failure is raised with its status code'):
+            with patch('requests.post', return_value=response(404, {'message': 'Unknown Webhook'})) as post:
+                with self.assertRaisesMessage(Exception, 'Webhook failed with status code 404'):
+                    discord_webhook('test')
+            post.assert_called_once()
 
     def test_combo_of_the_day(self):
         super().generate_and_publish_variants()

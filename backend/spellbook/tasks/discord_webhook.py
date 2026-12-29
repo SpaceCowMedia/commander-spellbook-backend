@@ -12,12 +12,12 @@ def discord_webhook(content: str):
     if settings.DISCORD_WEBHOOK_URL:
         messages = discord_chunk(content)
         for message in messages:
-            webhook = DiscordWebhook(url=settings.DISCORD_WEBHOOK_URL, content=message)
+            webhook = DiscordWebhook(url=settings.DISCORD_WEBHOOK_URL, content=message, rate_limit_retry=True)
             response = webhook.execute()
             if response.ok:
                 logger.info('Webhook sent')
             else:
                 logger.error(f'Webhook failed with status code {response.status_code}:\n{response.content.decode()}')
-                raise Exception('Webhook failed')
+                raise Exception(f'Webhook failed with status code {response.status_code}')
     else:
         logger.error('No Discord Webhook set in settings')

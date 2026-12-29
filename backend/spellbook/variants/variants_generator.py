@@ -630,7 +630,7 @@ def sync_variant_aliases(data: Data, added_variants_ids: set[str], deleted_varia
             description=f'Added because "{v.name}" has been removed from the database.'
         )
         for v in deleted_variants
-        if v.status in Variant.public_statuses()
+        if v.published
     ]
     added_count = len(VariantAlias.objects.bulk_create(variant_aliases, ignore_conflicts=True, batch_size=DEFAULT_BATCH_SIZE))
     return added_count, deleted_count

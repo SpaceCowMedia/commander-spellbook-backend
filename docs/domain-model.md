@@ -49,7 +49,7 @@ Community-submitted content that waits for editor review before it becomes canon
 
 - **VariantSuggestion** — a combo submitted by a user. Editors review it and, if accepted, turn it into a real Combo.
 - **VariantUpdateSuggestion** — proposed edits to existing variants.
-- **VariantAlias** — a redirect from an old or alternative id to a canonical variant, so links never break.
+- **VariantAlias** — a redirect from an old or alternative id to a canonical variant, so links never break. Generation creates one, with no target yet, for every variant it deletes that has ever been public, whatever its status by then.
 
 ## How they relate
 

@@ -113,9 +113,10 @@ def variant_sample(
     popularity: int = 100,
     spoiler: bool = False,
     unexpected_fields: bool = True,
+    detail: bool = False,
 ) -> dict[str, Any]:
-    '''A variant using the given cards and templates to produce the given results.'''
-    variant = sample('Variant', unexpected_fields)
+    '''A variant using the given cards and templates to produce the given results, with detail the one GET /variants/{id}/ serves.'''
+    variant = sample('VariantDetail' if detail else 'Variant', unexpected_fields)
     variant.update(id=id, identity=identity, popularity=popularity, spoiler=spoiler)
     variant['uses'] = [
         {**variant['uses'][0], 'card': {**variant['uses'][0]['card'], 'id': i, 'name': name}, 'quantity': 1}

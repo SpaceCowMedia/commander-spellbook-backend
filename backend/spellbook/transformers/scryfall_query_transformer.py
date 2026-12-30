@@ -6,6 +6,7 @@ from .query_parsing import parse_query
 from .scryfall_query_filters.base import ScryfallValue, mana_filter
 from .scryfall_query_filters.card_filters import (
     color_filter,
+    game_changer_category_filter,
     is_filter,
     keyword_filter,
     name_filter,
@@ -22,6 +23,7 @@ TYPE_KEYS = {'t', 'type'}
 ORACLE_KEYS = {'o', 'oracle'}
 KEYWORD_KEYS = {'keyword', 'kw'}
 TAG_KEYS = {'otag', 'oracletag', 'function'}
+GAME_CHANGER_KEYS = {'gc', 'gamechanger'}
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,8 @@ class ScryfallQueryTransformer(Transformer):
             return ScryfallQuery(keyword_filter(value))
         if value.key in TAG_KEYS:
             return ScryfallQuery(oracle_tag_filter(value))
+        if value.key in GAME_CHANGER_KEYS:
+            return ScryfallQuery(game_changer_category_filter(value))
         if value.key in ('is', 'has'):
             return ScryfallQuery(is_filter(value))
         if value.key == 'oracleid':

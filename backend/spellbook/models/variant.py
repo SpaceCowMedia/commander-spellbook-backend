@@ -1,8 +1,8 @@
 import re
 from dataclasses import dataclass
 from functools import cache
-from itertools import chain
-from typing import Iterable, Sequence
+from itertools import combinations
+from typing import Collection, Iterable, Sequence
 from django.db import models, connection
 from django.dispatch import receiver
 from django.db.models.signals import post_save, pre_delete
@@ -14,11 +14,12 @@ from .explanation import Explanation
 from .recipe import Recipe
 from .mixins import BatchedUpdateModelMixin, ScryfallLinkMixin, PreSaveSerializedModelMixin, PreSaveSerializedManager
 from .card import Card, UsesCard
-from .template import Template
+from .template import Template, TemplateMatch
+from .commanders import CommanderPool
 from .feature import Feature
 from .ingredient import OrderedIngredient, ZoneLocation
 from .combo import Combo
-from .utils import MANA_COST_PATTERN, CardType, mana_value, merge_color_identities, case_insensitive_trigram_indexes
+from .utils import CardType, mana_value, merge_color_identities, case_insensitive_trigram_indexes, DEFAULT_BATCH_SIZE
 
 
 _INFINITE_TURNS_REGEX = r'(?:near-)?infinite (?:extra )?turns?'
@@ -33,11 +34,6 @@ CONTROL_SOME_OPPONENTS_PATTERN = re.compile(r'you control (?:one|an|(?:up to )?t
 class RecipePrefetchedManager(PreSaveSerializedManager):
     def get_queryset(self):
         return super().get_queryset().prefetch_related(
-            'uses',
-            'requires',
-            'produces',
-            'of',
-            'includes',
             'cardinvariant_set',
             'cardinvariant_set__card',
             'templateinvariant_set',
@@ -93,15 +89,6 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
         RESTORE = 'R'
         NOT_WORKING = 'NW'
         REFERENCE = 'RF'
-
-    class BracketTag(models.TextChoices):
-        RUTHLESS = 'R'
-        SPICY = 'S'
-        POWERFUL = 'P'
-        ODDBALL = 'O'
-        CORE = 'C'
-        EXHIBITION = 'E'
-        BANNED = 'B'
 
     @classmethod
     def public_statuses(cls):
@@ -170,20 +157,8 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
     reserved = models.BooleanField(editable=False, default=False, help_text='Whether the variant uses a card on the Reserved List')
     mass_land_denial = models.BooleanField(editable=False, default=False, help_text='Whether the variant produces mass land denial')
     extra_turn = models.BooleanField(editable=False, default=False, help_text='Whether the variant produces extra turns for its controller')
-    bracket_tag = models.CharField(choices=BracketTag.choices, default=BracketTag.RUTHLESS, max_length=2, blank=False, editable=False)
-    bracket = models.GeneratedField(
-        db_persist=True,
-        expression=models.Case(
-            models.When(bracket_tag=BracketTag.RUTHLESS, then=models.Value(4)),
-            models.When(bracket_tag=BracketTag.SPICY, then=models.Value(3)),
-            models.When(bracket_tag=BracketTag.POWERFUL, then=models.Value(3)),
-            models.When(bracket_tag=BracketTag.ODDBALL, then=models.Value(2)),
-            models.When(bracket_tag=BracketTag.CORE, then=models.Value(2)),
-            models.When(bracket_tag=BracketTag.EXHIBITION, then=models.Value(1)),
-            default=None,
-        ),
-        output_field=models.PositiveSmallIntegerField(null=True, help_text='Bracket number based on the tag'),
-    )
+    bracket = models.PositiveSmallIntegerField(null=True, editable=False, help_text='Lowest bracket that allows the variant or leaves it to a judgement call, none when no bracket does, counting the public variants made of some of its cards and templates')
+    bracket_reasons = models.JSONField(default=list, editable=False, help_text='The bracket rules the variant triggers, each with the brackets it rules out and those it leaves to a judgement call')
 
     @classmethod
     @cache
@@ -198,7 +173,8 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
             'reserved',
             'mass_land_denial',
             'extra_turn',
-            'bracket_tag',
+            'bracket',
+            'bracket_reasons',
             'mana_value_needed',
             'description_line_count',
             'prerequisites_line_count',
@@ -245,6 +221,10 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
             models.Index(*('card_count',) + DEFAULT_VIEW_ORDERING, name='variant_cc_view_ordering_idx'),
             models.Index(*('result_count',) + DEFAULT_VIEW_ORDERING, name='variant_rc_view_ordering_idx'),
             models.Index(models.F('salt').desc(nulls_last=True), *DEFAULT_VIEW_ORDERING, name='variant_salt_ordering_idx'),
+            models.Index(models.F('popularity').asc(nulls_last=True), *DEFAULT_VIEW_ORDERING[1:], name='variant_pop_asc_ordering_idx'),
+            models.Index(models.F('salt').asc(nulls_last=True), *DEFAULT_VIEW_ORDERING, name='variant_salt_asc_ordering_idx'),
+            models.Index(models.F('bracket').asc(nulls_last=True), *DEFAULT_VIEW_ORDERING, name='variant_br_ordering_idx'),
+            models.Index(models.F('bracket').desc(nulls_last=True), *DEFAULT_VIEW_ORDERING, name='variant_br_desc_ordering_idx'),
         ] if connection.vendor == 'postgresql' else []) + case_insensitive_trigram_indexes(
             'variant',
             'description',
@@ -276,21 +256,20 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
         templates: list[tuple['TemplateInVariant', Template]]
         features: list[tuple['FeatureProducedByVariant', Feature]]
 
-    def update_variant(self):
-        return self.update_variant_from_recipe(self.get_recipe())
+    def update_variant(self, commanders: CommanderPool | None = None):
+        return self.update_variant_from_recipe(self.get_recipe(), commanders)
 
     def get_recipe(self) -> 'Variant.Recipe':
-        cards: dict[int, Card] = {c.number: c for c in self.uses.all() if c.number is not None}
-        civs = [(civ, cards[civ.card_id]) for civ in self.cardinvariant_set.all()]
-        templates: dict[int, Template] = {t.pk: t for t in self.requires.all()}
-        tivs = [(tiv, templates[tiv.template_id]) for tiv in self.templateinvariant_set.all()]
-        features: dict[int, Feature] = {f.pk: f for f in self.produces.all()}
-        fpbvs = [(fp, features[fp.feature_id]) for fp in self.featureproducedbyvariant_set.all()]
-        return Variant.Recipe(civs, tivs, fpbvs)
+        return Variant.Recipe(
+            [(civ, civ.card) for civ in self.cardinvariant_set.all()],
+            [(tiv, tiv.template) for tiv in self.templateinvariant_set.all()],
+            [(fp, fp.feature) for fp in self.featureproducedbyvariant_set.all()],
+        )
 
     def update_variant_from_recipe(
             self,
             recipe: 'Variant.Recipe',
+            commanders: CommanderPool | None = None,
     ) -> bool:
         previous_values = {field: getattr(self, field) for field in self.computed_fields()}
         self.update_recipe_from_memory(
@@ -327,11 +306,15 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
             for _, feature in recipe.features
         )
         # read back by estimate_bracket below, which is why they are computed before it runs
-        self.bracket_tag = estimate_bracket(
+        estimate = estimate_bracket(
             cards={card: c.quantity for c, card in recipe.cards},
             commanders=None,
             included_variants=[(self, recipe)],
-        ).bracket_tag
+            commander_pool=commanders,
+        )
+        # the reasons of the variants it contains stay until refresh_contained_reasons looks them up again
+        self.bracket_reasons = merged_reasons([reason.stored() for reason in estimate.reasons], stored_parts(self.pk, self.bracket_reasons))
+        self.bracket = bracket_of(self.bracket_reasons)
         new_values = {field: getattr(self, field) for field in self.computed_fields()}
         return previous_values != new_values
 
@@ -475,6 +458,14 @@ def update_variant_on_ingredient(sender, instance: CardInVariant | TemplateInVar
     variant = instance.variant
     if variant.update_variant():
         variant.save(update_fields=Variant.computed_fields())
+    refresh_contained_reasons([variant.pk], containing=True)
+
+
+@receiver(post_save, sender=Variant, dispatch_uid='update_containing_variants_on_status')
+def update_containing_variants_on_status(sender, instance: Variant, created, raw=False, **kwargs):
+    # only a public variant counts in the variants containing it
+    if not raw and not created and instance.changed_since_loaded('status'):
+        refresh_contained_reasons([instance.pk], containing=True)
 
 
 @receiver(pre_delete, sender=Combo, dispatch_uid='combo_deleted')
@@ -496,147 +487,342 @@ def combo_delete(sender, instance: Combo, **kwargs):
     )
 
 
-@dataclass(frozen=True)
-class ClassifiedCard:
-    card: Card
-    quantity: int
-    banned: bool
-    game_changer: bool
-    mass_land_denial: bool
-    extra_turn: bool
+class BracketVerdict(models.TextChoices):
+    ALLOWED = 'allowed'
+    JUDGEMENT_CALL = 'judgement_call'
+    NOT_ALLOWED = 'not_allowed'
+
+
+class BracketRule(models.TextChoices):
+    BANNED_CARDS = 'banned_cards'
+    CONTEXTUAL_TWO_CARD_COMBO = 'contextual_two_card_combo'
+    CONTEXTUAL_WIN_FROM_HAND = 'contextual_win_from_hand'
+    CONTROL_ALL_OPPONENTS = 'control_all_opponents'
+    CONTROL_SOME_OPPONENTS = 'control_some_opponents'
+    EXTRA_TURN_CARDS = 'extra_turn_cards'
+    FAST_MANA_GAME_CHANGERS = 'fast_mana_game_changers'
+    GAME_CHANGERS = 'game_changers'
+    INFINITE_EXTRA_TURNS = 'infinite_extra_turns'
+    LOCK = 'lock'
+    MANY_GAME_CHANGERS = 'many_game_changers'
+    MASS_LAND_DENIAL = 'mass_land_denial'
+    SKIP_TURNS = 'skip_turns'
+    THREE_CARD_COMBO_WITH_COMMANDER = 'three_card_combo_with_commander'
+    THREE_CARD_COMBO_WITH_LIBRARY_CARD = 'three_card_combo_with_library_card'
+    TOO_MANY_FAST_MANA_GAME_CHANGERS = 'too_many_fast_mana_game_changers'
+    TOO_MANY_GAME_CHANGERS = 'too_many_game_changers'
+    TWO_CARD_COMBO = 'two_card_combo'
+    UNLIKELY_EXTRA_TURNS = 'unlikely_extra_turns'
+    UNLIKELY_MASS_LAND_DENIAL = 'unlikely_mass_land_denial'
+    WIN_FROM_HAND = 'win_from_hand'
+    WIN_FROM_ONE_PERMANENT = 'win_from_one_permanent'
+
+
+BRACKETS = (1, 2, 3, 4, 5)
+# the brackets each rule rules out, then the ones it leaves to a judgement call: every other bracket allows it
+BRACKET_RULE_VERDICTS: dict[BracketRule, tuple[tuple[int, ...], tuple[int, ...]]] = {
+    BracketRule.BANNED_CARDS: ((1, 2, 3, 4, 5), ()),
+    BracketRule.CONTEXTUAL_TWO_CARD_COMBO: ((), (1, 2, 3)),
+    BracketRule.CONTEXTUAL_WIN_FROM_HAND: ((), (1, 2, 3)),
+    BracketRule.CONTROL_ALL_OPPONENTS: ((1, 2, 3), ()),
+    BracketRule.CONTROL_SOME_OPPONENTS: ((1, 2), (3,)),
+    BracketRule.EXTRA_TURN_CARDS: ((1, 2, 3), ()),
+    BracketRule.FAST_MANA_GAME_CHANGERS: ((1, 2, 3), ()),
+    BracketRule.GAME_CHANGERS: ((1, 2), ()),
+    BracketRule.INFINITE_EXTRA_TURNS: ((1, 2, 3), ()),
+    BracketRule.LOCK: ((1, 2), (3,)),
+    BracketRule.MANY_GAME_CHANGERS: ((1, 2, 3), ()),
+    BracketRule.MASS_LAND_DENIAL: ((1, 2, 3, 4), ()),
+    BracketRule.SKIP_TURNS: ((1, 2), (3,)),
+    BracketRule.THREE_CARD_COMBO_WITH_COMMANDER: ((), (1, 2, 3)),
+    BracketRule.THREE_CARD_COMBO_WITH_LIBRARY_CARD: ((), (1, 2, 3)),
+    BracketRule.TOO_MANY_FAST_MANA_GAME_CHANGERS: ((1, 2, 3, 4), ()),
+    BracketRule.TOO_MANY_GAME_CHANGERS: ((1, 2, 3, 4), ()),
+    BracketRule.TWO_CARD_COMBO: ((1, 2, 3), ()),
+    BracketRule.UNLIKELY_EXTRA_TURNS: ((), (1, 2, 3)),
+    BracketRule.UNLIKELY_MASS_LAND_DENIAL: ((), (1, 2, 3, 4)),
+    BracketRule.WIN_FROM_HAND: ((1, 2, 3), ()),
+    BracketRule.WIN_FROM_ONE_PERMANENT: ((), (1, 2, 3)),
+}
 
 
 @dataclass(frozen=True)
-class ClassifiedCombo:
-    combo: Variant
-    relevant: bool
-    borderline_relevant: bool
-    arguably_two_card: bool
-    definitely_two_card: bool
-    speed: int
-    mass_land_denial: bool
-    extra_turn: bool
-    lock: bool
-    skip_turns: bool
-    control_all_opponents: bool
-    control_some_opponents: bool
+class BracketReason:
+    '''A rule some cards or variants trigger, with the brackets it rules out or leaves to a judgement call.'''
+    rule: BracketRule
+    cards: list[str]
+    variants: list[str]
+
+    @property
+    def not_allowed(self) -> tuple[int, ...]:
+        return BRACKET_RULE_VERDICTS[self.rule][0]
+
+    @property
+    def judgement_call(self) -> tuple[int, ...]:
+        return BRACKET_RULE_VERDICTS[self.rule][1]
+
+    def stored(self) -> dict:
+        '''The reason as a variant stores it, its brackets included, since the rules can change before a variant is generated again.'''
+        return {
+            'rule': self.rule.value,
+            'not_allowed': list(self.not_allowed),
+            'judgement_call': list(self.judgement_call),
+            'cards': self.cards,
+            'variants': self.variants,
+        }
+
+
+def bracket_verdicts(reasons: Iterable[tuple[Iterable[int], Iterable[int]]]) -> dict[int, BracketVerdict]:
+    '''The verdict of each bracket: the worst one any reason, given as the brackets it rules out and those it leaves to a judgement call, gives it.'''
+    verdicts: dict[int, BracketVerdict] = dict.fromkeys(BRACKETS, BracketVerdict.ALLOWED)
+    for not_allowed, judgement_call in reasons:
+        for bracket in judgement_call:
+            if verdicts[bracket] == BracketVerdict.ALLOWED:
+                verdicts[bracket] = BracketVerdict.JUDGEMENT_CALL
+        for bracket in not_allowed:
+            verdicts[bracket] = BracketVerdict.NOT_ALLOWED
+    return verdicts
+
+
+def lowest_open_bracket(verdicts: dict[int, BracketVerdict]) -> int | None:
+    '''The lowest bracket that allows the cards or leaves them to a judgement call, none when every bracket rules them out.'''
+    return next((bracket for bracket, verdict in verdicts.items() if verdict != BracketVerdict.NOT_ALLOWED), None)
+
+
+@dataclass(frozen=True, order=True, slots=True)
+class Piece:
+    '''One copy of a card or a template a variant uses: a variant using two copies of a card holds two pieces,
+    so that a variant needing both is made of its pieces only where both are.'''
+    kind: str  # 'card' or 'template'
+    id: int  # the card number or the template primary key
+    copy: int  # 0 for the first copy, 1 for the second and so on
+
+
+Pieces = frozenset[Piece]
+
+
+def load_pieces(**ingredient_filter) -> dict[str, Pieces]:
+    '''The pieces of the variants the filter matches.'''
+    pieces = dict[str, set[Piece]]()
+    for kind, model in (('card', CardInVariant), ('template', TemplateInVariant)):
+        for variant_id, piece_id, quantity in model.objects.filter(**ingredient_filter).order_by().values_list('variant_id', f'{kind}_id', 'quantity'):
+            pieces.setdefault(variant_id, set()).update(Piece(kind, piece_id, copy) for copy in range(quantity))
+    return {variant_id: frozenset(items) for variant_id, items in pieces.items()}
+
+
+def parts_of(pieces: Pieces, by_pieces: dict[Pieces, list[str]]) -> list[str]:
+    '''The variants made of some of the given pieces, but not all of them.'''
+    found = set[Pieces]()
+    for size in range(1, len(pieces)):
+        found.update(frozenset(subset) for subset in combinations(sorted(pieces), size) if frozenset(subset) in by_pieces)
+    return [variant_id for subset in found for variant_id in by_pieces[subset]]
+
+
+def combo_reasons(variant_id: str, reasons: list[dict]) -> list[dict]:
+    '''The stored reasons a variant's own combo triggers, the only ones the variants containing it merge.'''
+    return [reason for reason in reasons if variant_id in reason['variants']]
+
+
+def own_reasons(variant_id: str, reasons: list[dict]) -> list[dict]:
+    '''The stored reasons a variant triggers by itself: those of its cards, and those of its own combo.'''
+    own = list[dict]()
+    for reason in reasons:
+        variants = [variant_id] if variant_id in reason['variants'] else []
+        if reason['cards'] or variants:
+            own.append({**reason, 'variants': variants})
+    return own
+
+
+def stored_parts(variant_id: str, reasons: list[dict]) -> list[tuple[str, list[dict]]]:
+    '''The contained variants the stored reasons of a variant name, each with the reasons naming it.'''
+    parts = dict[str, list[dict]]()
+    for reason in reasons:
+        for part_id in reason['variants']:
+            if part_id != variant_id:
+                parts.setdefault(part_id, []).append(reason)
+    return list(parts.items())
+
+
+def merged_reasons(own: list[dict], parts: Iterable[tuple[str, list[dict]]]) -> list[dict]:
+    '''A variant's own reasons with the combo reasons of the variants it contains, one for each rule naming every
+    combo that triggers it, as the bracket estimate of a deck holding its cards reads. The card reasons of a
+    contained variant add nothing, since its cards are the variant's too.'''
+    by_rule = {reason['rule']: {**reason, 'variants': list(reason['variants'])} for reason in own}
+    for part_id, reasons in parts:
+        for reason in reasons:
+            if part_id in reason['variants']:
+                by_rule.setdefault(reason['rule'], {**reason, 'cards': [], 'variants': []})['variants'].append(part_id)
+    return [{**reason, 'variants': sorted(reason['variants'])} for _, reason in sorted(by_rule.items())]
+
+
+def bracket_of(reasons: list[dict]) -> int | None:
+    return lowest_open_bracket(bracket_verdicts((reason['not_allowed'], reason['judgement_call']) for reason in reasons))
+
+
+def refresh_contained_reasons(variant_ids: Collection[str] | None = None, containing: bool = False) -> int:
+    '''Merges into the reasons of the given variants, every variant when none are given, the combo reasons of the
+    public variants made of some of their pieces, and writes their brackets. With containing, the variants made of
+    their pieces and more are merged again too, for when the given variants changed on their own. A variant only
+    contains variants generated by a combo it includes, since generation includes every combo its pieces hold,
+    which is what narrows the lookups. Returns how many variants changed.'''
+    if variant_ids is None:
+        pieces = load_pieces()
+        targets = set(pieces)
+    else:
+        targets = set(variant_ids)
+        pieces = load_pieces(variant_id__in=targets)
+        if containing:
+            generators = VariantOfCombo.objects.filter(variant_id__in=targets).values('combo_id')
+            candidates = set(VariantIncludesCombo.objects.filter(combo_id__in=generators).order_by().values_list('variant_id', flat=True)) - targets
+            pieces |= load_pieces(variant_id__in=candidates)
+            targets |= {candidate for candidate in candidates if candidate in pieces and any(pieces[target] < pieces[candidate] for target in variant_ids if target in pieces)}
+        included = VariantIncludesCombo.objects.filter(variant_id__in=targets).values('combo_id')
+        parts = set(VariantOfCombo.objects.filter(combo_id__in=included).order_by().values_list('variant_id', flat=True))
+        pieces |= load_pieces(variant_id__in=parts - pieces.keys())
+    rows = {pk: (status, bracket, reasons) for pk, status, bracket, reasons in Variant.objects.filter(pk__in=pieces.keys()).order_by().values_list('pk', 'status', 'bracket', 'bracket_reasons')}
+    public_statuses = Variant.public_statuses()
+    by_pieces = dict[Pieces, list[str]]()
+    for variant_id, items in pieces.items():
+        if variant_id in rows and rows[variant_id][0] in public_statuses:
+            by_pieces.setdefault(items, []).append(variant_id)
+    changed = dict[str, list[dict]]()
+    for target in targets:
+        if target not in rows or target not in pieces:
+            continue
+        _, bracket, reasons = rows[target]
+        merged = merged_reasons(own_reasons(target, reasons), ((part, rows[part][2]) for part in parts_of(pieces[target], by_pieces)))
+        if merged != reasons or bracket_of(merged) != bracket:
+            changed[target] = merged
+    variants = list(Variant.objects.filter(pk__in=changed.keys()).order_by().only('bracket', 'bracket_reasons'))
+    for variant in variants:
+        variant.bracket_reasons = changed[variant.pk]
+        variant.bracket = bracket_of(variant.bracket_reasons)
+    Variant.objects.bulk_update(variants, fields=['bracket', 'bracket_reasons'], batch_size=DEFAULT_BATCH_SIZE)
+    return len(variants)
+
+
+def load_commander_pool(recipes: Iterable[Variant.Recipe]) -> CommanderPool:
+    '''The commanders the bracket rules of the given recipes can count: the cards able to pair, and the cards each template in the command zone stands for.'''
+    recipes = list(recipes)
+    return commander_pool_for([card for recipe in recipes for _, card in recipe.cards], (tiv for recipe in recipes for tiv, _ in recipe.templates))
+
+
+def commander_pool_for(cards: Iterable[Card], templates_in_variants: Iterable['TemplateInVariant']) -> CommanderPool:
+    '''The pool of the cards able to pair, and of the cards each of the templates in the command zone stands for.'''
+    template_matches = {tiv.template_id: list[int]() for tiv in templates_in_variants if ZoneLocation.COMMAND_ZONE in tiv.zone_locations}
+    for template_id, card_pk in TemplateMatch.objects.filter(template_id__in=template_matches.keys()).order_by().values_list('template_id', 'card_id'):
+        template_matches[template_id].append(card_pk)
+    return CommanderPool.load(cards, template_matches)
+
+
+def can_be_commander(ingredient: 'CardInVariant | TemplateInVariant', piece: Card | Template, cards: Collection[Card], commander_pool: CommanderPool) -> bool:
+    '''Whether the piece can be the commander of a deck holding the given cards, alone or with a partner from the pool.'''
+    if isinstance(piece, Card):
+        return commander_pool.can_lead([(piece, 1)], [], cards)
+    return ZoneLocation.COMMAND_ZONE in ingredient.zone_locations and commander_pool.can_lead([], [(piece.pk, 1)], cards)
+
+
+def is_planeswalker(card: Card) -> bool:
+    return CardType.PLANESWALKER in card.card_types[0]
 
 
 @dataclass(frozen=True)
-class BracketEstimateData:
-    cards: list[ClassifiedCard]
-    combos: list[ClassifiedCombo]
+class BracketEstimate:
+    reasons: list[BracketReason]
+    verdicts: dict[int, BracketVerdict]
+    bracket: int | None
 
 
-@dataclass(frozen=True)
-class BracketEstimate(BracketEstimateData):
-    bracket_tag: Variant.BracketTag
-
-
-def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, included_variants: Sequence[tuple[Variant, Variant.Recipe]]) -> BracketEstimate:
-    '''The bracket a list of cards belongs to, out of what those cards and the combos they make are.'''
-    combos: list[ClassifiedCombo] = []
+def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, included_variants: Sequence[tuple[Variant, Variant.Recipe]], commander_pool: CommanderPool | None = None) -> BracketEstimate:
+    '''The verdict of each bracket on a list of cards, out of what those cards and the combos they make are.
+    A piece counts as a possible commander only if it can lead the other cards of its combo, loading the pool for that when none is given.'''
+    if commander_pool is None:
+        commander_pool = load_commander_pool(recipe for _, recipe in included_variants)
+    reason_cards: dict[BracketRule, list[str]] = {}
+    reason_variants: dict[BracketRule, list[str]] = {}
     for variant, recipe in included_variants:
-        relevant = any(feature.status in (Feature.Status.STANDALONE,) for _, feature in recipe.features)
+        relevant = any(feature.status == Feature.Status.STANDALONE for _, feature in recipe.features)
         borderline_relevant = any(feature.status in (Feature.Status.STANDALONE, Feature.Status.CONTEXTUAL) for _, feature in recipe.features)
         sure_cards = 0
-        arguable_cards = int(bool(variant.notable_prerequisites)) + int(not borderline_relevant)
-        for card_in_variant, card in chain(recipe.cards, recipe.templates):
+        commander_cards = 0
+        library_cards = 0
+        # the pieces that cannot start in hand or in the command zone, which only a board already built can hold
+        board_pieces: list[CardInVariant | TemplateInVariant] = []
+        pieces: list[tuple[CardInVariant | TemplateInVariant, Card | Template]] = [*recipe.cards, *recipe.templates]
+        combo_cards = [card for _, card in recipe.cards]
+        for card_in_variant, card in pieces:
             if ZoneLocation.LIBRARY in card_in_variant.zone_locations:
+                library_cards += card_in_variant.quantity
                 continue
-            if commanders is not None and card in commanders or commanders is None and card_in_variant.must_be_commander:
-                continue
-            if commanders is None and isinstance(card, Card) and card.is_commander or isinstance(card, Template) and (ZoneLocation.COMMAND_ZONE in card_in_variant.zone_locations or card_in_variant.must_be_commander):
-                arguable_cards += card_in_variant.quantity
+            # the official guidance counts the commander as a card, which players do not widely agree on, so it is an arguable one
+            is_commander = commanders is not None and card in commanders or commanders is None and card_in_variant.must_be_commander
+            if not is_commander and ZoneLocation.HAND not in card_in_variant.zone_locations and ZoneLocation.COMMAND_ZONE not in card_in_variant.zone_locations:
+                board_pieces.append(card_in_variant)
+            if is_commander or (commanders is None or isinstance(card, Template)) and can_be_commander(card_in_variant, card, combo_cards, commander_pool):
+                commander_cards += card_in_variant.quantity
             else:
                 sure_cards += card_in_variant.quantity
+        arguable_cards = int(bool(variant.notable_prerequisites)) + int(not borderline_relevant) + commander_cards
         definitely_two_card = sure_cards + arguable_cards <= 2
         arguably_two_card = sure_cards <= 2 and sure_cards + arguable_cards <= 3
-        if variant.mana_value_needed == 0:
-            speed = 5
-        elif variant.mana_value_needed <= 4:
-            speed = 4
-        elif variant.mana_value_needed <= 6:
-            speed = 3
-        elif variant.mana_value_needed <= 8:
-            speed = 2
-        else:
-            speed = 1
-        if variant.mana_needed and not MANA_COST_PATTERN.fullmatch(variant.mana_needed):
-            speed += 1
-        lock = any(
-            'lock' in feature.name.lower()
-            for _, feature in recipe.features
-        )
-        skip_turns = any(
-            SKIP_TURNS_PATTERN.search(feature.name)
-            for _, feature in recipe.features
-        )
-        control_all_opponents = any(
-            CONTROL_ALL_OPPONENTS_PATTERN.search(feature.name)
-            for _, feature in recipe.features
-        )
-        control_some_opponents = any(
-            CONTROL_SOME_OPPONENTS_PATTERN.search(feature.name)
-            for _, feature in recipe.features
-        )
-        combos.append(ClassifiedCombo(
-            combo=variant,
-            relevant=relevant,
-            borderline_relevant=borderline_relevant,
-            arguably_two_card=arguably_two_card,
-            definitely_two_card=definitely_two_card,
-            speed=speed,
-            mass_land_denial=variant.mass_land_denial,
-            extra_turn=variant.extra_turn,
-            lock=lock,
-            skip_turns=skip_turns,
-            control_all_opponents=control_all_opponents,
-            control_some_opponents=control_some_opponents,
-        ))
+        rules: list[BracketRule] = []
+        if borderline_relevant and arguably_two_card:
+            if library_cards and not (sure_cards + library_cards <= 2 and sure_cards + library_cards + arguable_cards <= 3):
+                rules.append(BracketRule.THREE_CARD_COMBO_WITH_LIBRARY_CARD)
+            elif relevant and definitely_two_card:
+                rules.append(BracketRule.TWO_CARD_COMBO)
+            elif sure_cards + commander_cards > 2:
+                rules.append(BracketRule.THREE_CARD_COMBO_WITH_COMMANDER)
+            else:
+                rules.append(BracketRule.CONTEXTUAL_TWO_CARD_COMBO)
+        if relevant and not variant.notable_prerequisites and not board_pieces:
+            rules.append(BracketRule.WIN_FROM_HAND)
+        elif borderline_relevant and not board_pieces:
+            rules.append(BracketRule.CONTEXTUAL_WIN_FROM_HAND)
+        elif borderline_relevant and len(board_pieces) == 1 and board_pieces[0].quantity == 1 and ZoneLocation.BATTLEFIELD in board_pieces[0].zone_locations:
+            rules.append(BracketRule.WIN_FROM_ONE_PERMANENT)
+        for rule, triggered in (
+            (BracketRule.MASS_LAND_DENIAL, variant.mass_land_denial),
+            (BracketRule.INFINITE_EXTRA_TURNS, variant.extra_turn),
+            (BracketRule.CONTROL_ALL_OPPONENTS, any(CONTROL_ALL_OPPONENTS_PATTERN.search(feature.name) for _, feature in recipe.features)),
+            (BracketRule.LOCK, any('lock' in feature.name.lower() for _, feature in recipe.features)),
+            (BracketRule.SKIP_TURNS, any(SKIP_TURNS_PATTERN.search(feature.name) for _, feature in recipe.features)),
+            (BracketRule.CONTROL_SOME_OPPONENTS, any(CONTROL_SOME_OPPONENTS_PATTERN.search(feature.name) for _, feature in recipe.features)),
+        ):
+            if triggered:
+                rules.append(rule)
+        for rule in rules:
+            reason_variants.setdefault(rule, []).append(variant.id)
 
-    data = BracketEstimateData(
-        cards=[
-            ClassifiedCard(
-                card=card,
-                quantity=quantity,
-                banned=not card.legal_commander,
-                game_changer=card.game_changer,
-                mass_land_denial=card.mass_land_denial,
-                extra_turn=card.extra_turn,
-            )
-            for card, quantity in cards.items()
-        ],
-        combos=combos,
-    )
+    game_changers = [card for card in cards if card.game_changer]
+    fast_mana_game_changers = [card for card in game_changers if 'fastmana' in card.game_changer_categories]
+    game_changer_count = sum(cards[card] for card in game_changers)
+    fast_mana_game_changer_count = sum(cards[card] for card in fast_mana_game_changers)
+    # a planeswalker reaches mass land denial or extra turns only through an ultimate
+    extra_turn_cards = [card for card in cards if card.extra_turn and not is_planeswalker(card)]
+    for rule, triggering_cards in (
+        (BracketRule.BANNED_CARDS, [card for card in cards if not card.legal_commander]),
+        (BracketRule.MASS_LAND_DENIAL, [card for card in cards if card.mass_land_denial and not is_planeswalker(card)]),
+        (BracketRule.UNLIKELY_MASS_LAND_DENIAL, [card for card in cards if card.mass_land_denial and is_planeswalker(card)]),
+        (BracketRule.TOO_MANY_GAME_CHANGERS, game_changers if game_changer_count >= 7 else []),
+        (BracketRule.MANY_GAME_CHANGERS, game_changers if 4 <= game_changer_count <= 6 else []),
+        (BracketRule.GAME_CHANGERS, game_changers if game_changer_count <= 3 and not fast_mana_game_changers else []),
+        (BracketRule.TOO_MANY_FAST_MANA_GAME_CHANGERS, fast_mana_game_changers if fast_mana_game_changer_count >= 4 else []),
+        (BracketRule.FAST_MANA_GAME_CHANGERS, fast_mana_game_changers if fast_mana_game_changer_count <= 3 else []),
+        (BracketRule.EXTRA_TURN_CARDS, extra_turn_cards if sum(cards[card] for card in extra_turn_cards) >= 2 else []),
+        (BracketRule.UNLIKELY_EXTRA_TURNS, [card for card in cards if card.extra_turn and is_planeswalker(card)]),
+    ):
+        if triggering_cards:
+            reason_cards[rule] = [card.name for card in triggering_cards]
 
-    if any(card.banned for card in data.cards):
-        bracket = Variant.BracketTag.BANNED
-    elif sum(card.quantity for card in data.cards if card.game_changer) > 3 \
-            or sum(card.quantity for card in data.cards if card.extra_turn) >= 2 \
-            or any(combo.extra_turn for combo in data.combos) \
-            or any(card.mass_land_denial for card in data.cards) \
-            or any(combo.mass_land_denial for combo in data.combos) \
-            or any(combo.control_all_opponents for combo in data.combos) \
-            or any(v.speed >= 4 and v.relevant and v.definitely_two_card for v in data.combos):
-        bracket = Variant.BracketTag.RUTHLESS
-    elif any(combo.speed >= 4 and (combo.relevant and combo.arguably_two_card or combo.borderline_relevant and combo.definitely_two_card) for combo in data.combos) \
-            or any(combo.lock for combo in data.combos) \
-            or any(combo.skip_turns for combo in data.combos) \
-            or any(combo.control_some_opponents for combo in data.combos):
-        bracket = Variant.BracketTag.SPICY
-    elif any(combo.speed >= 3 and combo.relevant and combo.definitely_two_card for combo in data.combos) \
-            or any(card.game_changer for card in data.cards):
-        bracket = Variant.BracketTag.POWERFUL
-    elif any(combo.speed >= 3 and combo.borderline_relevant and combo.arguably_two_card for combo in data.combos):
-        bracket = Variant.BracketTag.ODDBALL
-    elif any(card.extra_turn for card in data.cards) \
-            or any(combo.speed >= 2 and combo.relevant and combo.definitely_two_card for combo in data.combos):
-        bracket = Variant.BracketTag.CORE
-    else:
-        bracket = Variant.BracketTag.EXHIBITION
-
+    reasons = [
+        BracketReason(rule=rule, cards=reason_cards.get(rule, []), variants=reason_variants.get(rule, []))
+        for rule in BracketRule
+        if rule in reason_cards or rule in reason_variants
+    ]
+    verdicts = bracket_verdicts((reason.not_allowed, reason.judgement_call) for reason in reasons)
     return BracketEstimate(
-        bracket_tag=bracket,
-        **data.__dict__,
+        reasons=reasons,
+        verdicts=verdicts,
+        bracket=lowest_open_bracket(verdicts),
     )

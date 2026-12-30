@@ -23,7 +23,9 @@ class DeckNameCaseTests(SpellbookTestCaseWithSeeding):
         cls.ligature_card = curated_card(name='Æther Test Card', type_line='Instant', identity='U')
         cls.dashed_card = curated_card(name='Human—Test Lord', type_line='Instant', identity='B')
 
-    def _classified(self, *names: str) -> set[str]:
+    def _resolved(self, *names: str) -> set[str]:
+        # banned, so that the reasons of the estimate name every card the list resolves to
+        Card.objects.update(legal_commander=False)
         response = self.client.post(
             reverse('estimate-bracket'),
             json.dumps({'main': [{'card': name, 'quantity': 1} for name in names]}),
@@ -31,20 +33,20 @@ class DeckNameCaseTests(SpellbookTestCaseWithSeeding):
             content_type='application/json',
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        return {card['card']['name'] for card in json.loads(response.content)['cards']}
+        return {name for reason in json.loads(response.content)['reasons'] if reason['rule'] == 'banned_cards' for name in reason['cards']}
 
     def test_a_name_written_as_printed_always_resolves(self):
-        self.assertEqual(self._classified('Plain Ascii Card'), {'Plain Ascii Card'})
-        self.assertEqual(self._classified('Æther Test Card'), {'Æther Test Card'})
+        self.assertEqual(self._resolved('Plain Ascii Card'), {'Plain Ascii Card'})
+        self.assertEqual(self._resolved('Æther Test Card'), {'Æther Test Card'})
 
     def test_an_ascii_name_resolves_in_any_case_on_every_backend(self):
-        self.assertEqual(self._classified('plain ascii card'), {'Plain Ascii Card'})
-        self.assertEqual(self._classified('PLAIN ASCII CARD'), {'Plain Ascii Card'})
+        self.assertEqual(self._resolved('plain ascii card'), {'Plain Ascii Card'})
+        self.assertEqual(self._resolved('PLAIN ASCII CARD'), {'Plain Ascii Card'})
 
     def test_an_uppercase_letter_outside_ascii_resolves_on_every_backend(self):
         # not because the database folds it, but because the normalized name holds no such letter
-        self.assertEqual(self._classified('æther test card'), {'Æther Test Card'})
-        self.assertEqual(self._classified('HUMAN—TEST LORD'), {'Human—Test Lord'})
+        self.assertEqual(self._resolved('æther test card'), {'Æther Test Card'})
+        self.assertEqual(self._resolved('HUMAN—TEST LORD'), {'Human—Test Lord'})
 
     def test_the_databases_fold_the_printed_name_differently(self):
         '''The difference the normalized name covers over, pinned where it actually is.
@@ -58,7 +60,7 @@ class DeckNameCaseTests(SpellbookTestCaseWithSeeding):
             self.assertEqual(folded, 'Æther test card')
 
     def test_a_name_that_names_nothing_resolves_to_nothing(self):
-        self.assertEqual(self._classified('Notacard Xyzzy'), set())
+        self.assertEqual(self._resolved('Notacard Xyzzy'), set())
 
 
 class DeckReadsOnlyWhatItNamesTests(SpellbookTestCaseWithSeeding):
@@ -85,7 +87,9 @@ class DeckLigatureTests(SpellbookTestCaseWithSeeding):
         cls.ligature = curated_card(name='Æther Vial Test', type_line='Artifact', identity='C')
         cls.plain = curated_card(name='Aether Hub Test', type_line='Land', identity='C')
 
-    def _classified(self, *names: str) -> set[str]:
+    def _resolved(self, *names: str) -> set[str]:
+        # banned, so that the reasons of the estimate name every card the list resolves to
+        Card.objects.update(legal_commander=False)
         response = self.client.post(
             reverse('estimate-bracket'),
             json.dumps({'main': [{'card': name, 'quantity': 1} for name in names]}),
@@ -93,23 +97,23 @@ class DeckLigatureTests(SpellbookTestCaseWithSeeding):
             content_type='application/json',
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        return {card['card']['name'] for card in json.loads(response.content)['cards']}
+        return {name for reason in json.loads(response.content)['reasons'] if reason['rule'] == 'banned_cards' for name in reason['cards']}
 
     def test_a_ligature_is_reachable_by_its_plain_spelling(self):
-        self.assertEqual(self._classified('Aether Vial Test'), {'Æther Vial Test'})
-        self.assertEqual(self._classified('aether vial test'), {'Æther Vial Test'})
+        self.assertEqual(self._resolved('Aether Vial Test'), {'Æther Vial Test'})
+        self.assertEqual(self._resolved('aether vial test'), {'Æther Vial Test'})
 
     def test_a_plain_name_is_reachable_by_the_ligature(self):
-        self.assertEqual(self._classified('Æther Hub Test'), {'Aether Hub Test'})
+        self.assertEqual(self._resolved('Æther Hub Test'), {'Aether Hub Test'})
 
     def test_the_card_is_still_reachable_as_it_is_printed(self):
-        self.assertEqual(self._classified('Æther Vial Test'), {'Æther Vial Test'})
-        self.assertEqual(self._classified('Aether Hub Test'), {'Aether Hub Test'})
+        self.assertEqual(self._resolved('Æther Vial Test'), {'Æther Vial Test'})
+        self.assertEqual(self._resolved('Aether Hub Test'), {'Aether Hub Test'})
 
     def test_a_dash_a_keyboard_does_not_carry_is_typed_as_a_hyphen(self):
         card = curated_card(name='Human—Time Test', type_line='Creature', identity='R')
         self.assertEqual(card.name_unaccented, 'Human-Time Test')
-        self.assertEqual(self._classified('Human-Time Test'), {'Human—Time Test'})
+        self.assertEqual(self._resolved('Human-Time Test'), {'Human—Time Test'})
 
     def test_a_list_names_a_card_by_the_ids_the_api_publishes(self):
         '''A card can be named by either id the API gives it, and never by the key behind them.'''
@@ -122,9 +126,9 @@ class DeckLigatureTests(SpellbookTestCaseWithSeeding):
         )
         self.assertNotEqual(card.pk, card.number)
         self.assertFalse(Card.objects.filter(number=card.pk).exists())
-        self.assertEqual(self._classified(str(card.number)), {'Published Card'})
-        self.assertEqual(self._classified(str(card.oracle_id)), {'Published Card'})
-        self.assertEqual(self._classified(str(card.pk)), set())
+        self.assertEqual(self._resolved(str(card.number)), {'Published Card'})
+        self.assertEqual(self._resolved(str(card.oracle_id)), {'Published Card'})
+        self.assertEqual(self._resolved(str(card.pk)), set())
 
     def test_a_list_names_a_card_nobody_curated_by_its_oracle_id(self):
         '''The oracle id is the only id such a card has, and the deck still has to hold it.'''
@@ -135,4 +139,4 @@ class DeckLigatureTests(SpellbookTestCaseWithSeeding):
             identity='U',
         )
         self.assertIsNone(uncurated.number)
-        self.assertEqual(self._classified(str(uncurated.oracle_id)), {'Uncurated Deck Card'})
+        self.assertEqual(self._resolved(str(uncurated.oracle_id)), {'Uncurated Deck Card'})

@@ -3,6 +3,7 @@ from django.db.models import Model, Manager
 from django.db.models.signals import pre_save, post_save, pre_delete, post_delete
 from rest_framework import serializers, fields
 from spellbook.models import DEFAULT_BATCH_SIZE
+from spellbook.models.fields import KeywordsField
 
 
 class StringMultipleChoiceField(serializers.MultipleChoiceField):
@@ -16,6 +17,16 @@ class StringMultipleChoiceField(serializers.MultipleChoiceField):
 
     def to_representation(self, value):
         return list(sorted(super().to_representation(value), key=lambda x: self.keys[x]))
+
+
+class KeywordsModelSerializer(serializers.ModelSerializer):
+    '''Serializes a KeywordsField as a list of strings rather than as any JSON.'''
+
+    def build_standard_field(self, field_name, model_field):
+        field_class, field_kwargs = super().build_standard_field(field_name, model_field)
+        if not isinstance(model_field, KeywordsField):
+            return field_class, field_kwargs
+        return serializers.ListField, {key: value for key, value in field_kwargs.items() if key in ('help_text', 'label', 'read_only', 'required')} | {'child': serializers.CharField()}
 
 
 class WithOverrideMixin(serializers.Field):

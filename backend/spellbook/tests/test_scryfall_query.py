@@ -191,6 +191,14 @@ class ScryfallQueryTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(matching('otag:man-land'), {'Test Land'})
         self.assertEqual(matching('otag:Man-Land'), {'Test Land'})
 
+    def test_a_game_changer_category_names_the_game_changers_in_it(self):
+        Card.objects.filter(pk=self.rock.pk).update(game_changer=True, game_changer_categories=['fastmana'])
+        Card.objects.filter(pk=self.dork.pk).update(game_changer=True, game_changer_categories=['advantage'])
+        self.assertEqual(matching('gc:fastmana'), {'Test Rock'})
+        self.assertEqual(matching('gamechanger:advantage'), {'Test Dork'})
+        self.assertEqual(matching('gc:fast'), set())
+        self.assertEqual(matching('-gc:fastmana is:gamechanger'), {'Test Dork'})
+
     def test_an_unknown_oracle_tag_names_no_card(self):
         self.assertEqual(matching('otag:no-such-tag'), set())
 

@@ -1,3 +1,4 @@
+import itertools
 import json
 import random
 from unittest.mock import patch
@@ -6,7 +7,7 @@ from django.urls import reverse
 from rest_framework import status
 from constants import SORTED_COLORS, BULK_VARIANTS_GZIP_URL
 from common.inspection import json_to_python_lambda
-from spellbook.models import Card, Template, Feature, Variant, CardInVariant, TemplateInVariant, Combo, VariantAlias, recompute_all_counts
+from spellbook.models import BracketRule, Card, Template, Feature, Variant, CardInVariant, TemplateInVariant, Combo, VariantAlias, recompute_all_counts
 from spellbook.views import VariantViewSet
 from spellbook.serializers import VariantSerializer
 from spellbook.transformers.variants_query_transformer import variants_query_parser
@@ -87,6 +88,7 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(variant_result.prices.cardkingdom, str(v.price_cardkingdom))
         self.assertEqual(variant_result.prices.cardmarket, str(v.price_cardmarket))
         self.assertEqual(variant_result.spoiler, v.spoiler)
+        self.assertEqual(variant_result.bracket, v.bracket)
         uses_list = [u.number for u in v.uses.all()]
         for u in variant_result.uses:
             card = u.card
@@ -169,11 +171,24 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
         self.assertEqual(len(result.results), variant_count)
         for i in range(variant_count):
             self.variant_assertions(result.results[i])
+            self.assertFalse(hasattr(result.results[i], 'bracket_reasons'))
+            self.assertFalse(hasattr(result.results[i], 'bracket_verdicts'))
 
     def test_variants_detail_view(self):
+        reason = {'rule': BracketRule.TWO_CARD_COMBO.value, 'not_allowed': [1, 2, 3], 'judgement_call': [], 'cards': [], 'variants': [self.v1_id]}
+        Variant.objects.filter(pk=self.v1_id).update(bracket_reasons=[reason])
         response = self.client.get(reverse('variants-detail', args=[self.v1_id]), follow=True)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.get('Content-Type'), 'application/json')
+        result = json.loads(response.content)
+        self.assertEqual(result['bracketReasons'], [{'rule': 'two_card_combo', 'notAllowed': [1, 2, 3], 'judgementCall': [], 'cards': [], 'variants': [self.v1_id]}])
+        self.assertEqual(result['bracketVerdicts'], [
+            {'bracket': 1, 'verdict': 'not_allowed'},
+            {'bracket': 2, 'verdict': 'not_allowed'},
+            {'bracket': 3, 'verdict': 'not_allowed'},
+            {'bracket': 4, 'verdict': 'allowed'},
+            {'bracket': 5, 'verdict': 'allowed'},
+        ])
         result = json.loads(response.content, object_hook=json_to_python_lambda)
         self.assertEqual(result.id, self.v1_id)
         self.variant_assertions(result)
@@ -1083,29 +1098,17 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
                             self.assertSetEqual({v.id for v in result.results}, {v.id for v in variants})
                             for v in result.results:
                                 self.variant_assertions(v)
-        with self.subTest('query by bracket with tag'):
-            for value, bracket in Variant.BracketTag.choices:
-                queries = [
-                    f'bracket:{bracket}',
-                    f'brackets={bracket}',
-                    f'b:{bracket}',
-                ]
-                for q in queries:
-                    with self.subTest(f'query by bracket: {bracket} with query {q}'):
-                        response = self.client.get(reverse('variants-list'), query_params={'q': q}, follow=True)  # type: ignore
-                        self.assertEqual(response.status_code, status.HTTP_200_OK)
-                        self.assertEqual(response.get('Content-Type'), 'application/json')
-                        result = json.loads(response.content, object_hook=json_to_python_lambda)
-                        variants = self.public_variants.filter(bracket_tag=value).distinct()
-                        self.assertSetEqual({v.id for v in result.results}, {v.id for v in variants})
-                        for v in result.results:
-                            self.variant_assertions(v)
         with self.subTest('query by bracket with invalid value'):
             queries = [
                 'bracket<=invalid',
                 'bracket>=invalid',
                 'bracket<invalid',
                 'bracket>invalid',
+                'bracket:0',
+                'bracket:6',
+                'bracket:exhibition',
+                'bracket:ruthless',
+                'bracket:spicy',
             ]
             for q in queries:
                 with self.subTest(f'query by bracket with invalid value with query {q}'):
@@ -1479,6 +1482,22 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
                 rated = [salt for salt in salts if salt is not None]
                 self.assertGreater(len(rated), 1)
                 self.assertEqual(salts, rated + [None] * (len(salts) - len(rated)))
+                self.assertEqual(rated, sorted(rated, reverse=descending))
+
+    def test_variants_list_view_ordering_by_bracket(self):
+        variants = list[Variant](Variant.objects.all())
+        for variant, bracket in zip(variants, itertools.cycle((3, None, 1, 5, 4))):
+            variant.bracket = bracket
+        self.bulk_serialize_variants(q=variants, extra_fields=['bracket'])
+        for order, descending in (('bracket', False), ('-bracket', True)):
+            with self.subTest(f'order by {order}'):
+                response = self.client.get(reverse('variants-list'), data={'ordering': order}, follow=True)
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                brackets = [v.bracket for v in json.loads(response.content, object_hook=json_to_python_lambda).results]
+                rated = [bracket for bracket in brackets if bracket is not None]
+                self.assertGreater(len(rated), 1)
+                self.assertLess(len(rated), len(brackets))
+                self.assertEqual(brackets, rated + [None] * (len(brackets) - len(rated)))
                 self.assertEqual(rated, sorted(rated, reverse=descending))
 
     def test_variants_list_view_grouping_by_combo(self):

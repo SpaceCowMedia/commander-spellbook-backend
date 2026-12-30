@@ -265,6 +265,9 @@ def apply_scryfall_fields(card: Card, card_in_db: dict, scryfall: Scryfall):
     card.mass_land_denial = oracle_id in scryfall.mass_land_denial
     card.extra_turn = oracle_id in scryfall.extra_turn
     card.game_changer = card_in_db['game_changer']
+    # a single category today, kept as a list in case a card ever falls in more than one
+    categories = card_in_db.get('game_changer_category') or []
+    card.game_changer_categories = sorted([categories] if isinstance(categories, str) else categories)
     card_legalities = card_in_db['legalities']
     card.legal_commander = card_legalities['commander'] == 'legal'
     card.legal_pauper_commander_main = card_legalities['paupercommander'] == 'legal'

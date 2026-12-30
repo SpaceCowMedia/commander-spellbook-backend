@@ -141,7 +141,7 @@ class VariantAdmin(SpellbookModelAdmin):
             'comment',
         ]}),
         ('Bracket', {
-            'fields': ['bracket_tag'],
+            'fields': ['bracket', 'bracket_reasons'],
             'classes': ['collapse'],
             'description': 'Bracket-related data for this variant.',
         }),

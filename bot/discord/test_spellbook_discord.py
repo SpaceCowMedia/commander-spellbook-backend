@@ -104,7 +104,7 @@ class DiscordBotTests(IsolatedAsyncioTestCase):
         interaction.followup.send.assert_awaited()
 
     async def test_variant_details(self):
-        self.backend.respond('GET', '/variants/1-2/', variant_sample(id='1-2', cards=['A', 'B']))
+        self.backend.respond('GET', '/variants/1-2/', variant_sample(id='1-2', cards=['A', 'B'], detail=True))
         interaction = fake_interaction()
         select = spellbook_discord.VariantDetailsSelect(ui.Select(custom_id='variant-details'))
         with patch.object(ui.Select, 'values', new_callable=PropertyMock, return_value=['1-2']):

@@ -128,12 +128,12 @@ class DecklistAPIView(APIView):
         'text/plain': str,
     }
 
-    def deck_cards(self) -> QuerySet[Card]:
-        '''The card rows a decklist is resolved against, narrowed to the columns a Deck reads.
+    # the columns a Deck reads, which a view reading more of each card extends
+    deck_card_fields: tuple[str, ...] = ('name', 'name_unaccented', 'number', 'oracle_id', 'identity')
 
-        A view that hands the cards themselves back to the caller widens this to the whole row, so that
-        serializing them takes no second read of the same rows.'''
-        return Card.objects.only('name', 'name_unaccented', 'number', 'oracle_id', 'identity')
+    def deck_cards(self) -> QuerySet[Card]:
+        '''The card rows a decklist is resolved against, narrowed to the columns the view reads.'''
+        return Card.objects.only(*self.deck_card_fields)
 
     def parse(self, request: Request) -> Deck:
         data: str | dict = request.data  # type: ignore

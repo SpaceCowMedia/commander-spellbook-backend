@@ -89,7 +89,7 @@ class Commander:
             pairs_as.add('background')
         if re.search(r"^Doctor's companion\b", text, re.MULTILINE):
             pairs_with.add('doctor')
-        if CardType.LEGENDARY in types and CardType.CREATURE in types and types[types.index('—') + 1:] == ['TimeLord', 'Doctor']:
+        if CardType.LEGENDARY in types and CardType.CREATURE in types and '—' in types and types[types.index('—') + 1:] == ['TimeLord', 'Doctor']:
             pairs_as.add('doctor')
         if card.name in RULEBREAKERS:
             rule = card.name

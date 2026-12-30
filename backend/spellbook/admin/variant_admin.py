@@ -168,7 +168,7 @@ class VariantAdmin(SpellbookModelAdmin):
     def get_autocomplete_extra(self, request: HttpRequest, obj: Variant):
         return {
             'status': obj.get_status_display(),
-            'cards': [{'text': row.card.name, 'quantity': row.quantity} | card_images(row.card) for row in obj.cardinvariant_set.select_related('card').order_by('order', 'pk')],
+            'cards': [{'text': row.card.name, 'quantity': row.quantity, 'used_face': row.used_face} | card_images(row.card) for row in obj.cardinvariant_set.select_related('card').order_by('order', 'pk')],
             'templates': [{'text': row.template.name, 'quantity': row.quantity} for row in obj.templateinvariant_set.select_related('template').order_by('order', 'pk')],
             'needs': [],
             'produces': [{'text': row.feature.name, 'quantity': row.quantity} for row in obj.featureproducedbyvariant_set.select_related('feature').order_by('pk')],

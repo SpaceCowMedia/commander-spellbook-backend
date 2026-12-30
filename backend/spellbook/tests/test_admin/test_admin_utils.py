@@ -5,7 +5,7 @@ from django.test import RequestFactory, SimpleTestCase
 from django.urls import reverse
 from spellbook.admin.utils import AutocompleteTextInput, limit_nested_list
 from spellbook.admin.variant_suggestion_admin import CardUsedInVariantSuggestionAdminInline
-from spellbook.models import CardInCombo, CardUsedInVariantSuggestion, Combo, Variant, VariantIncludesCombo, VariantSuggestion
+from spellbook.models import CardInCombo, CardInVariant, CardUsedInVariantSuggestion, Combo, Variant, VariantIncludesCombo, VariantSuggestion
 from ..testing import SpellbookTestCaseWithSeeding
 
 
@@ -116,6 +116,15 @@ class RecipePreviewTests(SpellbookTestCaseWithSeeding):
         self.assertEqual([template['text'] for template in result['templates']], [row.template.name for row in variant.templateinvariant_set.order_by('order', 'pk')])
         self.assertEqual(result['needs'], [])
         self.assertEqual([(feature['text'], feature['quantity']) for feature in result['produces']], [(row.feature.name, row.quantity) for row in variant.featureproducedbyvariant_set.order_by('pk')])
+
+    def test_a_card_is_previewed_with_the_face_used(self):
+        self.generate_variants()
+        for model_name, row in (('combo', CardInCombo.objects.earliest('pk')), ('variant', CardInVariant.objects.earliest('pk'))):
+            for used_face in (None, 2):
+                with self.subTest(model_name=model_name, used_face=used_face):
+                    type(row).objects.filter(pk=row.pk).update(used_face=used_face)
+                    [result] = self.preview(model_name, getattr(row, f'{model_name}_id'))
+                    self.assertEqual([card['used_face'] for card in result['cards'] if card['text'] == row.card.name], [used_face])
 
     def test_a_key_naming_nothing_previews_nothing(self):
         for model_name, pk in (('combo', 'not a number'), ('combo', '999999'), ('variant', 'no-such-variant')):

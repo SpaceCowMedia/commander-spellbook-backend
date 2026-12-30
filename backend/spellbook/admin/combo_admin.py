@@ -360,7 +360,7 @@ class ComboAdmin(ReferencesAutocompleteMixin, SpellbookModelAdmin):
     def get_autocomplete_extra(self, request: HttpRequest, obj: Combo):
         return {
             'status': obj.get_status_display(),
-            'cards': [{'text': row.card.name, 'quantity': row.quantity} | card_images(row.card) for row in obj.cardincombo_set.select_related('card').order_by('order', 'pk')],
+            'cards': [{'text': row.card.name, 'quantity': row.quantity, 'used_face': row.used_face} | card_images(row.card) for row in obj.cardincombo_set.select_related('card').order_by('order', 'pk')],
             'templates': [{'text': row.template.name, 'quantity': row.quantity} for row in obj.templateincombo_set.select_related('template').order_by('order', 'pk')],
             'needs': [{'text': row.feature.name, 'quantity': row.quantity} for row in obj.featureneededincombo_set.select_related('feature').order_by('order', 'pk')],
             'produces': [{'text': row.feature.name, 'quantity': 1} for row in obj.featureproducedincombo_set.select_related('feature').order_by('pk')],

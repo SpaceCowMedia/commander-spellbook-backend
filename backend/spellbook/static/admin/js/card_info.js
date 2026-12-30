@@ -83,12 +83,15 @@ const card_info = {
     get_roll_html: function (cards, size, height) {
         const card_width = height * 96 / 2.54 * 488 / 680 + 6;
         size = Math.max(1, Math.min(size, Math.floor((window.innerWidth - 80) / card_width)));
-        const items = cards.map(card => django.jQuery('<span>', { class: 'card-roll-item', title: card.text }).append(
-            card.image_uri_front_normal
-                ? django.jQuery('<img>', { class: 'card-image', src: card.image_uri_front_normal, alt: card.text })
-                : django.jQuery('<span>', { class: 'card-placeholder', text: card.text }),
-            card.quantity > 1 ? django.jQuery('<span>', { class: 'card-roll-quantity', text: `${card.quantity}x` }) : null,
-        ));
+        const items = cards.map(card => {
+            const image = (card.used_face === 2 && card.image_uri_back_normal) || card.image_uri_front_normal;
+            return django.jQuery('<span>', { class: 'card-roll-item', title: card.text }).append(
+                image
+                    ? django.jQuery('<img>', { class: 'card-image', src: image, alt: card.text })
+                    : django.jQuery('<span>', { class: 'card-placeholder', text: card.text }),
+                card.quantity > 1 ? django.jQuery('<span>', { class: 'card-roll-quantity', text: `${card.quantity}x` }) : null,
+            );
+        });
         const rolling = cards.length > size;
         // the first cards come again after the last, so that the line can roll on into them before starting over
         const track = django.jQuery('<div>', { class: 'card-roll-track' }).append(items, rolling ? items.slice(0, size).map(item => item.clone()) : []);

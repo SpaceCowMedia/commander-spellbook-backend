@@ -1,0 +1,53 @@
+{
+    "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+    "name": "commander-spellbook",
+    "server": {
+        "dir": "dist/server",
+        "entry": "index.cjs"
+    },
+    "marketingAssets": {
+        "icon": "assets/icon.png"
+    },
+    "permissions": {
+        "http": {
+            "enable": true,
+            "domains": [
+                "backend.commanderspellbook.com"
+            ]
+        },
+        "reddit": {
+            "enable": true
+        },
+        "redis": true
+    },
+    "triggers": {
+        "onPostCreate": "/internal/triggers/post-create",
+        "onCommentCreate": "/internal/triggers/comment-create",
+        "onMentionInCommentCreate": "/internal/triggers/mention-in-comment-create"
+    },
+    "scheduler": {
+        "tasks": {
+            "daily-combo": {
+                "endpoint": "/internal/scheduler/daily-combo",
+                "cron": "5 16 * * *"
+            }
+        }
+    },
+    "settings": {
+        "subreddit": {
+            "dailyCombo": {
+                "type": "boolean",
+                "label": "Post the Combo of the Day",
+                "helpText": "Every day, post a link to the featured combo of commanderspellbook.com in this community, with a comment listing its cards and results.",
+                "defaultValue": false
+            }
+        }
+    },
+    "scripts": {
+        "dev": "npm run watch",
+        "build": "npm run build"
+    },
+    "dev": {
+        "subreddit": "commander_spellb_dev2"
+    }
+}

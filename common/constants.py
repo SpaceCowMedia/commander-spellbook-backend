@@ -43,6 +43,7 @@ VERSION = os.getenv('VERSION', 'dev')
 USER_AGENT = f'CommanderSpellbook/{VERSION}'
 API_URL = os.getenv('SPELLBOOK_API_URL', '')
 WEBSITE_URL = os.getenv('SPELLBOOK_WEBSITE_URL', '')
+TERMS_URL = f'{WEBSITE_URL}/terms/'
 FILES_URL = os.getenv('SPELLBOOK_FILES_URL', '')
 VARIANTS_FILE_NAME = 'variants.json'
 VARIANTS_GZIP_FILE_NAME = f'{VARIANTS_FILE_NAME}.gz'

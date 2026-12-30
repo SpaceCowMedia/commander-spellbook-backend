@@ -189,8 +189,10 @@ response, headers included, and a `value()` method that reads the model.
 - Do not page through the API to download every combo: the whole dataset is published as a
   [single JSON file](https://json.commanderspellbook.com/variants.json.gz), refreshed periodically, whose items have
   the same shape as the `/variants/` results. Read it with `VariantFromJSON`.
-- Please credit Commander Spellbook and link back to [commanderspellbook.com](https://commanderspellbook.com/)
-  where applicable.
+- You may use the [combo data](https://commanderspellbook.com/terms/#combo-data) and the
+  [results of the tools](https://commanderspellbook.com/terms/#tool-results), `FindMyCombosApi` and
+  `EstimateBracketApi`, in free and paid products alike. Each has its own conditions in the Terms of Use, and both
+  require crediting Commander Spellbook.
 
 ## Versions
 
@@ -204,4 +206,5 @@ and suggest improvements on the [backend repository](https://github.com/SpaceCow
 
 ## License
 
-[MIT](https://github.com/SpaceCowMedia/commander-spellbook-backend/blob/master/LICENSE)
+The client is licensed under [MIT](https://github.com/SpaceCowMedia/commander-spellbook-backend/blob/master/LICENSE).
+The data it reads is not: see [Fair use](#fair-use).

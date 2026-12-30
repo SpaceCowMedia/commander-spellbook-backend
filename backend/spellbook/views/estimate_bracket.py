@@ -3,6 +3,7 @@ from rest_framework import parsers, serializers
 from rest_framework.response import Response
 from rest_framework.request import Request
 from drf_spectacular.utils import extend_schema, extend_schema_field, OpenApiParameter
+from api_docs import ESTIMATE_BRACKET_DESCRIPTION
 from spellbook.models import BracketEstimate, Card, Variant, estimate_bracket
 from spellbook.serializers import BracketReasonSerializer, BracketVerdictSerializer, serialized_verdicts
 from website.views import PlainTextDeckListParser
@@ -29,6 +30,7 @@ class UnknownCommandersFilter(AbstractBooleanFilter):
 
 
 class EstimateBracketView(DecklistAPIView):
+    __doc__ = ESTIMATE_BRACKET_DESCRIPTION
     permission_classes: list = []
     parser_classes = [PlainTextDeckListParser, parsers.JSONParser]
     renderer_classes = [CamelCaseJSONRenderer, FilterFormBrowsableAPIRenderer]

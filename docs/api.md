@@ -32,7 +32,12 @@ Use the HTTP API for sparse, unauthenticated requests, with the general guidelin
 
 - Name your service, optionally with a version, in the [User-Agent](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/User-Agent#library_and_net_tool_ua_strings) header.
 - You may be rate limited: 80 requests per minute should be a safe rate. **Always handle `429 Too Many Requests` responses** — back off and retry rather than hammering the endpoint.
-- Please credit us and link back to [commanderspellbook.com](https://commanderspellbook.com/) where applicable.
+
+## Reusing the data
+
+You may use our [combo data](https://commanderspellbook.com/terms/#combo-data), served by the list and detail endpoints and the bulk files, and the [results of our tools](https://commanderspellbook.com/terms/#tool-results), `/find-my-combos` and `/estimate-bracket`, in free and paid products alike. Each has its own conditions in the Terms of Use of the website, and both require crediting us. The [MIT license](https://github.com/SpaceCowMedia/commander-spellbook-backend/blob/master/LICENSE) of the repository covers only the code.
+
+The conditions are written only in the Terms of Use, so that no copy can diverge from them: link to them instead of repeating them here.
 
 ## Endpoints
 

@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.request import Request
 from drf_spectacular.utils import extend_schema, Direction
 from drf_spectacular.extensions import OpenApiSerializerExtension
+from api_docs import FIND_MY_COMBOS_DESCRIPTION
 from spellbook.models import Variant
 from spellbook.models.mixins import PreSerializedSerializer
 from spellbook.serializers import VariantSerializer
@@ -97,6 +98,7 @@ class FindMyCombosResponseSerializerExtension(OpenApiSerializerExtension):
 
 
 class FindMyCombosView(DecklistAPIView):
+    __doc__ = FIND_MY_COMBOS_DESCRIPTION
     action = 'list'
     permission_classes: list = []
     parser_classes = [PlainTextDeckListParser, parsers.JSONParser]

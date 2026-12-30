@@ -1,4 +1,4 @@
-from constants import BULK_VARIANTS_URL, BULK_VARIANTS_GZIP_URL, WEBSITE_URL
+from constants import BULK_VARIANTS_URL, BULK_VARIANTS_GZIP_URL, TERMS_URL
 
 TYPESCRIPT_CLIENT_URL = 'https://www.npmjs.com/package/@space-cow-media/spellbook-client'
 USER_AGENT_REFERENCE_URL = 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/User-Agent#library_and_net_tool_ua_strings'
@@ -25,26 +25,45 @@ interaction with your tool.
 * You may be rate limited: 80 requests per minute should be a safe rate, and clients should always
   handle `429 Too Many Requests` responses.
 * Responses use camelCase keys.
-* A TypeScript client is published on npm as [`@space-cow-media/spellbook-client`]({TYPESCRIPT_CLIENT_URL}).
+* A TypeScript client is published on npm as [`@space-cow-media/spellbook-client`]({TYPESCRIPT_CLIENT_URL}).'''
 
-Please credit us, and link back to [{WEBSITE_URL}]({WEBSITE_URL}) where applicable. Thanks!'''
+REUSE_SECTION = f'''## Reusing the data
+
+You may use our [combo data]({TERMS_URL}#combo-data), served by the list and detail endpoints and the bulk
+data, and the [results of our tools]({TERMS_URL}#tool-results), `/find-my-combos` and `/estimate-bracket`, in
+free and paid products alike. Each has its own conditions in the Terms of Use, and both require crediting us.'''
 
 API_DESCRIPTION = f'''API for Commander Spellbook, the combo database engine for Magic: The Gathering.
 
 {BULK_DATA_SECTION}
 
-{USAGE_SECTION}'''
+{USAGE_SECTION}
+
+{REUSE_SECTION}'''
 
 API_ROOT_DESCRIPTION = f'''The Commander Spellbook API, the combo database engine for Magic: The Gathering.
 
 Every endpoint is documented in the [OpenAPI schema](/schema/), browsable as
 [Swagger](/schema/swagger/) or [ReDoc](/schema/redoc/).
 
-{USAGE_SECTION}'''
+{USAGE_SECTION}
+
+{REUSE_SECTION}'''
 
 VARIANTS_DESCRIPTION = f'''The combo variants the engine generated, searchable with the same query language the website uses.
 
-{BULK_DATA_SECTION}'''
+{BULK_DATA_SECTION}
+
+{REUSE_SECTION}'''
+
+FIND_MY_COMBOS_DESCRIPTION = f'''The combos a decklist has every card of, those it misses one card of, and those it could have by
+changing its commanders or colors.
+
+{REUSE_SECTION}'''
+
+ESTIMATE_BRACKET_DESCRIPTION = f'''An estimate of the Commander bracket of a decklist, with the reasons behind it.
+
+{REUSE_SECTION}'''
 
 SALT_VOTES_DESCRIPTION = '''Votes on how salty a combo is, that is how unfun it is to play against, from 0 (not at all) to 4 (the most).
 

@@ -1,6 +1,8 @@
 import json
 from itertools import chain, combinations
 from typing import Iterable
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from rest_framework import status
 from common.inspection import json_to_python_lambda
@@ -221,3 +223,49 @@ class EstimateBracketMustBeCommanderViewTests(SpellbookTestCaseWithSeeding):
                 self.assertNotIn(self.variant_id, self._combo_ids(content_type))
             with self.subTest('unknown commanders', content_type=content_type):
                 self.assertIn(self.variant_id, self._combo_ids(content_type, unknown_commanders='true'))
+
+
+class EstimateBracketCompanionViewTests(SpellbookTestCaseWithSeeding):
+    companion = 'Zirda, the Dawnwaker'
+    commander = 'Commander'
+    variant_id: str
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.generate_and_publish_variants()
+        cls.variant_id = id_from_cards_and_templates_ids([cls.c1_id, cls.c2_id, cls.c3_id], [])
+        # the other two cards of the combo are an instant and a sorcery, which Zirda asks nothing of
+        Card.objects.filter(number=cls.c3_id).update(name=cls.companion, name_unaccented=cls.companion, type_line='Legendary Creature — Elemental Fox', identity='RW')
+        Card.objects.create(name=cls.commander, identity='WUBRG', legal_commander=True, type_line='Legendary Creature — Human', oracle_text='{T}: Draw a card.')
+        for i in range(10):
+            Card.objects.create(name=f'Active {i}', identity='C', legal_commander=True, type_line='Artifact', oracle_text='{T}: Add {C}.')
+        Card.objects.create(name='Passive', identity='C', legal_commander=True, type_line='Artifact')
+        Variant.objects.update(notable_prerequisites='')
+
+    def _rules(self, *others: str, commanders: Iterable[str] = (), unknown_commanders: bool = False) -> list[str]:
+        response = self.client.post(
+            reverse('estimate-bracket'),
+            json.dumps({
+                'main': [{'card': card} for card in ('A A', 'B B', self.companion, *others)],
+                'commanders': [{'card': card} for card in commanders],
+            }),
+            content_type='application/json',
+            query_params={'unknown_commanders': str(unknown_commanders)},
+        )  # type: ignore
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        result = json.loads(response.content, object_hook=json_to_python_lambda)
+        return [reason.rule for reason in result.reasons if self.variant_id in reason.variants]
+
+    def test_the_whole_deck_has_to_meet_the_restriction_of_the_companion(self):
+        self.assertIn('three_card_combo_with_commander', self._rules('Active 0', commanders=[self.commander]))
+        self.assertIn('three_card_combo_with_commander', self._rules('Active 0', unknown_commanders=True))
+        self.assertEqual(self._rules('Passive', commanders=[self.commander]), [])
+        self.assertEqual(self._rules('Passive', unknown_commanders=True), [])
+        self.assertEqual(self._rules('Active 0'), [])
+
+    def test_the_restriction_is_checked_without_a_query_per_card(self):
+        with CaptureQueriesContext(connection) as small_deck:
+            self._rules('Active 0', commanders=[self.commander])
+        with self.assertNumQueries(len(small_deck)):
+            self._rules(*(f'Active {i}' for i in range(10)), commanders=[self.commander])

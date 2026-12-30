@@ -9,12 +9,11 @@ from typing import Iterable
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 from django.utils import timezone
-from spellbook.models import Card, merge_color_identities, produced_mana_kinds, simplify_card_name, simplify_card_name_with_spaces, strip_accents, LayoutRotation
+from spellbook.models import Card, CardType, merge_color_identities, produced_mana_kinds, simplify_card_name, simplify_card_name_with_spaces, strip_accents, LayoutRotation
 from constants import USER_AGENT
 
 
 HEADERS = {'User-Agent': USER_AGENT, 'Accept': 'application/json'}
-DECK_CARD_TYPES = frozenset(('Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'))
 
 
 def standardize_name(name: str) -> str:
@@ -216,7 +215,7 @@ def never_legal(card_in_db: dict) -> bool:
         card_in_db['border_color'] == 'silver',
         card_in_db['games'] != [] and 'paper' not in card_in_db['games'],
         'Token' in types,
-        DECK_CARD_TYPES.isdisjoint(types),
+        set(CardType).isdisjoint(types),
     ))
 
 

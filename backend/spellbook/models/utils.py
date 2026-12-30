@@ -31,6 +31,7 @@ MANA_COMPARABLE_FILTER_PATTERN = re.compile(rf'(^|\s+)(-?(?:{'|'.join(MANA_COMPA
 
 
 class CardType(TextChoices):
+    '''The types of the cards a deck can hold.'''
     CREATURE = 'Creature', 'Creature'
     ARTIFACT = 'Artifact', 'Artifact'
     ENCHANTMENT = 'Enchantment', 'Enchantment'
@@ -39,7 +40,14 @@ class CardType(TextChoices):
     SORCERY = 'Sorcery', 'Sorcery'
     LAND = 'Land', 'Land'
     BATTLE = 'Battle', 'Battle'
+    KINDRED = 'Kindred', 'Kindred'
+
+
+class CardSupertype(TextChoices):
+    BASIC = 'Basic', 'Basic'
     LEGENDARY = 'Legendary', 'Legendary'
+    SNOW = 'Snow', 'Snow'
+    WORLD = 'World', 'World'
 
 
 def recipe(ingredients: list[str], results: list[str], negative_results: list[str] = []):

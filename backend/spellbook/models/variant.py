@@ -15,7 +15,7 @@ from .recipe import Recipe
 from .mixins import BatchedUpdateModelMixin, ScryfallLinkMixin, PreSaveSerializedModelMixin, PreSaveSerializedManager
 from .card import Card, UsesCard
 from .template import Template, TemplateMatch
-from .commanders import CommanderPool
+from .commanders import CommanderPool, companions_of
 from .feature import Feature
 from .ingredient import OrderedIngredient, ZoneLocation
 from .combo import Combo
@@ -738,9 +738,13 @@ class BracketEstimate:
 
 def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, included_variants: Sequence[tuple[Variant, Variant.Recipe]], commander_pool: CommanderPool | None = None) -> BracketEstimate:
     '''The verdict of each bracket on a list of cards, out of what those cards and the combos they make are.
-    A piece counts as a possible commander only if it can lead the other cards of its combo, loading the pool for that when none is given.'''
+    A piece counts as a possible commander only if it can lead the other cards of its combo, loading the pool for that when none is given.
+    A companion counts as a commander, since it starts outside the game and can be put into the hand from there.'''
     if commander_pool is None:
         commander_pool = load_commander_pool(recipe for _, recipe in included_variants)
+    companions = companions_of(cards, commanders)
+    if commanders is not None:
+        commanders = commanders | companions
     reason_cards: dict[BracketRule, list[str]] = {}
     reason_variants: dict[BracketRule, list[str]] = {}
     for variant, recipe in included_variants:
@@ -761,7 +765,7 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
             is_commander = commanders is not None and card in commanders or commanders is None and card_in_variant.must_be_commander
             if not is_commander and ZoneLocation.HAND not in card_in_variant.zone_locations and ZoneLocation.COMMAND_ZONE not in card_in_variant.zone_locations:
                 board_pieces.append(card_in_variant)
-            if is_commander or (commanders is None or isinstance(card, Template)) and can_be_commander(card_in_variant, card, combo_cards, commander_pool):
+            if is_commander or (commanders is None or isinstance(card, Template)) and (card in companions or can_be_commander(card_in_variant, card, combo_cards, commander_pool)):
                 commander_cards += card_in_variant.quantity
             else:
                 sure_cards += card_in_variant.quantity

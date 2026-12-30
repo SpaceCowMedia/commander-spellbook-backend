@@ -27,6 +27,16 @@ class CardAdminTests(SpellbookTestCaseWithSeeding):
         self.assertContains(response, '?_facets=True&amp;latest_printing_year=2025')
         self.assertNotIn(new, response.context['cl'].result_list)
 
+    def test_changelist_filters_by_type_and_supertype(self):
+        self.client.force_login(self.admin)
+        card = Card.objects.create(name='Snow Kindred Card', type_line='Snow Kindred Instant - Elf')
+        for value, expected in (('Kindred', True), ('Snow', True), ('Instant', True), ('Legendary', False), ('Creature', False)):
+            with self.subTest(type=value):
+                response = self.client.get(reverse('admin:spellbook_card_changelist'), query_params={'type': value})  # type: ignore
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, f'?type={value}')
+                self.assertEqual(card in response.context['cl'].result_list, expected)
+
     def test_changelist_filters_by_reprinted(self):
         self.client.force_login(self.admin)
         reprinted = Card.objects.create(name='Reprinted Card', type_line='Instant', reprinted=True)

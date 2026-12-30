@@ -8,7 +8,7 @@ from django.db.models.functions import Length, Lower
 from django.core.exceptions import ValidationError, ObjectDoesNotExist
 from .constants import MAX_CARD_NAME_LENGTH
 from .playable import Playable
-from .utils import PRODUCED_MANA_KINDS, as_number, strip_accents, simplify_card_name_on_database, simplify_card_name_with_spaces_on_database, cast_case_insensitive_trigram_indexes, case_insensitive_trigram_indexes, CardType
+from .utils import PRODUCED_MANA_KINDS, as_number, strip_accents, simplify_card_name_on_database, simplify_card_name_with_spaces_on_database, cast_case_insensitive_trigram_indexes, case_insensitive_trigram_indexes, CardSupertype, CardType
 from .recipe import update_variants, update_combo_names
 from .mixins import ScryfallLinkMixin, PreSaveModelMixin, NamedModel
 from .feature import Feature
@@ -199,7 +199,7 @@ class Card(NamedModel, Playable, PreSaveModelMixin, ScryfallLinkMixin):
         else:
             name = self.name
             face_types = self.card_types[0] if len(names) == 1 and self.card_types else []
-        if short and ',' in name and set(face_types).issuperset({CardType.LEGENDARY, CardType.CREATURE}):
+        if short and ',' in name and set(face_types).issuperset({CardSupertype.LEGENDARY, CardType.CREATURE}):
             return name.split(',', 1)[0]
         return name
 
@@ -227,8 +227,10 @@ class Card(NamedModel, Playable, PreSaveModelMixin, ScryfallLinkMixin):
     def card_types(self) -> list[list[str]]:
         return [face_type_line.replace('Time Lord', 'TimeLord').split() for face_type_line in self.type_line.split(' // ')]
 
-    def is_of_type(self, card_type: CardType) -> bool:
-        return card_type.value in self.type_line
+    @property
+    def is_permanent(self) -> bool:
+        '''Whether the card is a permanent card, judged by its front face, the only one it has outside the battlefield and the stack.'''
+        return {CardType.INSTANT, CardType.SORCERY}.isdisjoint(self.card_types[0])
 
 
 @receiver(post_save, sender=Card, dispatch_uid='update_variant_fields')

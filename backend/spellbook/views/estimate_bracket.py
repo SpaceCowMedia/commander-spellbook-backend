@@ -41,9 +41,14 @@ class EstimateBracketView(DecklistAPIView):
         'extra_turn',
         'game_changer',
         'game_changer_categories',
+        'keywords',
+        'layout',
         'legal_commander',
+        'mana_cost',
+        'mana_value',
         'mass_land_denial',
-        'type_line'
+        'oracle_text',
+        'type_line',
     )
     parameters = [
         OpenApiParameter(

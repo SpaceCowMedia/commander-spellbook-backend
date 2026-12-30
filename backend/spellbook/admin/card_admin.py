@@ -2,7 +2,7 @@ from django.contrib import admin, messages
 from django.contrib.admin import ActionLocation, action
 from django.db.models import Q, QuerySet
 from django.http.request import HttpRequest
-from spellbook.models import Card, CardType
+from spellbook.models import Card, CardSupertype, CardType
 from spellbook.tasks.template_matches import template_query_filter
 from .utils import IdentityFilter, SpellbookModelAdmin, CustomFilter, join_for_message, object_tool
 from .ingredient_admin import FeatureOfCardAdmin
@@ -45,7 +45,7 @@ class CardTypeFilter(CustomFilter):
     data_type = str
 
     def lookups(self, request, model_admin):
-        return CardType.choices
+        return CardType.choices + CardSupertype.choices
 
     def filter(self, value: str) -> Q:
         return Q(type_line__icontains=value)

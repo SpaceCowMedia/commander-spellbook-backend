@@ -2,7 +2,7 @@ from django.test import TestCase
 from spellbook.tests.testing import SpellbookTestCaseWithSeeding, curated_card
 from django.core.exceptions import ValidationError
 from common.inspection import count_methods
-from spellbook.models import Card, CardType, Combo, FeatureOfCard, Variant, ZoneLocation
+from spellbook.models import Card, Combo, FeatureOfCard, Variant, ZoneLocation
 from spellbook.models.references import format_feature_reference, format_line_reference
 from spellbook.models.scryfall import SCRYFALL_WEBSITE_CARD_SEARCH
 from urllib.parse import quote_plus
@@ -43,52 +43,21 @@ class CardTests(SpellbookTestCaseWithSeeding):
         self.assertTrue(c.scryfall_link(raw=True).startswith('http'))  # type: ignore
         self.assertIn(c.scryfall_link(raw=True), c.scryfall_link(raw=False))  # type: ignore
 
-    def test_is_legendary(self):
-        c = Card.objects.get(number=self.c1_id)
-        self.assertFalse(c.is_of_type(CardType.LEGENDARY))
-        c.type_line = 'Legendary Creature - Human'
-        c.save()
-        self.assertTrue(c.is_of_type(CardType.LEGENDARY))
-        c.type_line = 'Legendary Sorcery'
-        self.assertTrue(c.is_of_type(CardType.LEGENDARY))
-        c.type_line = 'Creature - Human'
-        self.assertFalse(c.is_of_type(CardType.LEGENDARY))
-
-    def test_is_creature(self):
-        c = Card.objects.get(number=self.c1_id)
-        self.assertFalse(c.is_of_type(CardType.CREATURE))
-        c.type_line = 'Creature - Human'
-        c.save()
-        self.assertTrue(c.is_of_type(CardType.CREATURE))
-        c.type_line = 'Legendary Creature - Human'
-        self.assertTrue(c.is_of_type(CardType.CREATURE))
-        c.type_line = 'Legendary Sorcery'
-        self.assertFalse(c.is_of_type(CardType.CREATURE))
-
-    def test_is_instant(self):
-        c = Card.objects.get(number=self.c2_id)
-        self.assertFalse(c.is_of_type(CardType.INSTANT))
-        c.type_line = 'Legendary Instant'
-        c.save()
-        self.assertTrue(c.is_of_type(CardType.INSTANT))
-        c.type_line = 'Instant'
-        self.assertTrue(c.is_of_type(CardType.INSTANT))
-        c.type_line = 'Sorcery'
-        self.assertFalse(c.is_of_type(CardType.INSTANT))
-
-    def test_is_sorcery(self):
-        c = Card.objects.get(number=self.c1_id)
-        self.assertFalse(c.is_of_type(CardType.SORCERY))
-        c.type_line = 'Legendary Sorcery'
-        c.save()
-        self.assertTrue(c.is_of_type(CardType.SORCERY))
-        c.type_line = 'Sorcery'
-        self.assertTrue(c.is_of_type(CardType.SORCERY))
-        c.type_line = 'Instant'
-        self.assertFalse(c.is_of_type(CardType.SORCERY))
+    def test_is_permanent(self):
+        for type_line, is_permanent in (
+            ('Artifact', True),
+            ('Basic Land — Plains', True),
+            ('Legendary Sorcery', False),
+            ('Kindred Instant — Goblin', False),
+            ('Instant // Instant', False),
+            ('Creature — Giant // Instant — Adventure', True),
+            ('Sorcery // Land', False),
+        ):
+            with self.subTest(type_line=type_line):
+                self.assertEqual(Card(type_line=type_line).is_permanent, is_permanent)
 
     def test_method_count(self):
-        self.assertEqual(count_methods(Card), 7)
+        self.assertEqual(count_methods(Card), 6)
 
     def test_saving_a_card_without_renaming_it_leaves_combo_names_alone(self):
         card = Card.objects.get(number=self.c1_id)

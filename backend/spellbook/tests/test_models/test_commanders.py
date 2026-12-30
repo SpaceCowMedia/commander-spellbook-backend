@@ -1,6 +1,6 @@
 from django.test import TestCase
 from spellbook.models import Card, Template, TemplateMatch
-from spellbook.models.commanders import CHOSEN_COLOR, UNKNOWN_RULEBREAKER, Commander, CommanderPool, leads
+from spellbook.models.commanders import CHOSEN_COLOR, UNKNOWN_RULEBREAKER, Commander, CommanderPool, companions_of, has_activated_ability, leads
 
 
 def card(name: str, identity: str = 'C', type_line: str = 'Legendary Creature — Human', oracle_text: str = '', **kwargs) -> Card:
@@ -207,3 +207,134 @@ class CommanderPoolLoadTests(TestCase):
         self.assertEqual({commander.name for commander in sut.commanders}, {'A', 'D'})
         self.assertEqual({commander.name for commander in sut.template_candidates[template.pk]}, {'A', 'E'})
         self.assertEqual(sut.unknown_rulebreakers, ['Someone New'])
+
+
+class CompanionsTests(TestCase):
+    def test_restrictions(self):
+        plains = Card(name='Plains', type_line='Basic Land — Plains', oracle_text='({T}: Add {W}.)')
+        cases = {
+            'Gyruda, Doom of Depths': (
+                [plains, Card(name='Even', type_line='Sorcery', mana_value=2)],
+                [Card(name='Odd', type_line='Sorcery', mana_value=3)],
+            ),
+            'Jegantha, the Wellspring': (
+                [
+                    plains,
+                    Card(name='Hybrid', mana_cost='{2}{W/U}{W}{U}'),
+                    Card(name='Split', mana_cost='{1}{R} // {1}{U}', layout='split'),
+                    Card(name='Adventure', mana_cost='{2}{R} // {R}', layout='adventure'),
+                ],
+                [
+                    Card(name='Colored', mana_cost='{1}{W}{W}'),
+                    Card(name='X', mana_cost='{X}{X}{R}'),
+                    Card(name='Hybrid Generic', mana_cost='{2/W}{2/W}'),
+                    Card(name='Split of a Color', mana_cost='{1}{R} // {R}', layout='split'),
+                ],
+            ),
+            'Kaheera, the Orphanguard': (
+                [
+                    plains,
+                    Card(name='Spell', type_line='Sorcery'),
+                    Card(name='Cat', type_line='Creature — Human Cat'),
+                    Card(name='Changeling', type_line='Creature — Shapeshifter', keywords=['Changeling']),
+                ],
+                [
+                    Card(name='Human', type_line='Creature — Human'),
+                    Card(name='Back', type_line='Creature — Human // Creature — Cat'),
+                ],
+            ),
+            'Keruga, the Macrosage': (
+                [plains, Card(name='Three', type_line='Sorcery', mana_value=3)],
+                [Card(name='Two', type_line='Sorcery', mana_value=2)],
+            ),
+            'Lurrus of the Dream-Den': (
+                [
+                    plains,
+                    Card(name='Cheap Permanent', type_line='Artifact', mana_value=2),
+                    Card(name='Expensive Spell', type_line='Instant', mana_value=7),
+                ],
+                [Card(name='Expensive Permanent', type_line='Artifact', mana_value=3)],
+            ),
+            'Obosh, the Preypiercer': (
+                [plains, Card(name='Odd', type_line='Sorcery', mana_value=3)],
+                [Card(name='Even', type_line='Sorcery', mana_value=2), Card(name='Free', type_line='Artifact', mana_value=0)],
+            ),
+            'Umori, the Collector': (
+                [plains, Card(name='Artifact', type_line='Artifact'), Card(name='Artifact Creature', type_line='Artifact Creature — Golem')],
+                [Card(name='Creature', type_line='Creature — Human')],
+            ),
+            'Zirda, the Dawnwaker': (
+                [
+                    plains,
+                    Card(name='Active', type_line='Creature — Human', oracle_text='{T}: Draw a card.'),
+                    Card(name='Spell', type_line='Sorcery', oracle_text='Draw a card.'),
+                ],
+                [Card(name='Passive', type_line='Creature — Human', oracle_text='Flying')],
+            ),
+        }
+        for name, (allowed, refused) in cases.items():
+            companion = card(name, identity='W')
+            for pk, other in enumerate([*allowed, *refused], start=companion.pk + 1):
+                other.pk = pk
+            with self.subTest(companion=name):
+                self.assertEqual(companions_of({companion: 1}, None), {companion})
+                self.assertEqual(companions_of(dict.fromkeys([companion, *allowed], 1), None), {companion})
+            for refused_card in refused:
+                with self.subTest(companion=name, refused=refused_card.name):
+                    self.assertEqual(companions_of(dict.fromkeys([companion, *allowed, refused_card], 1), None), set())
+
+    def test_umori_accepts_any_shared_card_type(self):
+        umori = card('Umori, the Collector', identity='BG')
+        commander = card('Commander', identity='WUBRG')
+        forest = card('Forest', identity='G', type_line='Basic Land — Forest')
+        for name, type_lines, accepted in (
+            ('instants', ['Instant', 'Instant // Land'], True),
+            ('a half of a split card', ['Sorcery', 'Instant // Sorcery'], True),
+            ('kindred cards', ['Kindred Instant — Goblin', 'Kindred Enchantment — Goblin'], True),
+            ('a shared supertype', ['Legendary Artifact', 'Legendary Enchantment'], False),
+            ('the back face', ['Sorcery // Land', 'Instant // Land'], False),
+        ):
+            with self.subTest(name):
+                others = [card(f'{name} {i}', type_line=type_line, layout='split' if type_line == 'Instant // Sorcery' else 'modal_dfc') for i, type_line in enumerate(type_lines)]
+                self.assertEqual(companions_of(dict.fromkeys([umori, forest, *others], 1), None), {umori} if accepted else set())
+                self.assertEqual(companions_of(dict.fromkeys([umori, forest, commander, *others], 1), [commander]), set())
+
+    def test_lutri_refuses_several_copies_of_a_nonland_card(self):
+        lutri = card('Lutri, the Spellchaser', identity='UR')
+        island = card('Island', identity='U', type_line='Basic Land — Island')
+        petitioners = card('Persistent Petitioners', identity='U', type_line='Creature — Human Advisor')
+        self.assertEqual(companions_of({lutri: 1, island: 30, petitioners: 1}, None), {lutri})
+        self.assertEqual(companions_of({lutri: 1, island: 30, petitioners: 2}, None), set())
+
+    def test_no_deck_has_yorion_as_its_companion(self):
+        self.assertEqual(companions_of({card('Yorion, Sky Nomad', identity='WU'): 1}, None), set())
+
+    def test_known_commanders_hold_the_colors_of_the_companion_and_meet_its_restriction(self):
+        obosh = card('Obosh, the Preypiercer', identity='BR')
+        commander = card('A', identity='UBR')
+        self.assertEqual(companions_of(dict.fromkeys([obosh, commander], 1), [commander]), {obosh})
+        blue_red = card('B', identity='UR')
+        self.assertEqual(companions_of(dict.fromkeys([obosh, blue_red], 1), [blue_red]), set())
+        partners = [card('C', identity='B', oracle_text=PARTNER), card('D', identity='R', oracle_text=PARTNER)]
+        self.assertEqual(companions_of(dict.fromkeys([obosh, *partners], 1), partners), {obosh})
+        even = card('E', identity='BR', mana_value=4)
+        self.assertEqual(companions_of(dict.fromkeys([obosh, even], 1), [even]), set())
+        self.assertEqual(companions_of({obosh: 1}, [obosh]), set())
+        self.assertEqual(companions_of({obosh: 1}, []), set())
+
+    def test_activated_abilities(self):
+        for active, name, fields in (
+            (True, 'a cost', {'oracle_text': 'Flying\n{2}, {T}: Draw a card.'}),
+            (True, 'a loyalty ability', {'type_line': 'Planeswalker — Jace', 'oracle_text': '+1: Draw a card.'}),
+            (True, 'a keyword with a reminder text', {'oracle_text': 'Crew 2 (Tap any number of creatures you control with total power 2 or more: This Vehicle becomes an artifact creature until end of turn.)'}),
+            (True, 'a keyword without a reminder text', {'type_line': 'Artifact — Equipment', 'oracle_text': 'Equipped creature gets +1/+1.\nEquip {2}'}),
+            (True, 'a kind of cycling', {'oracle_text': 'Trample\nBasic landcycling {2}'}),
+            (True, 'a basic land type', {'type_line': 'Land — Island Swamp', 'oracle_text': 'This land enters tapped.'}),
+            (True, 'a half of a split card', {'layout': 'split', 'type_line': 'Enchantment — Room // Enchantment — Room', 'oracle_text': 'Creatures you control have haste.\n\n{2}: Draw a card.'}),
+            (False, 'an ability given to another object', {'oracle_text': 'Creatures you control have "{T}: Add {G}."'}),
+            (False, 'an ability a reminder text explains', {'oracle_text': 'Create a Treasure token. (It\'s an artifact with "{T}, Sacrifice this token: Add one mana of any color.")'}),
+            (False, 'a keyword given to other cards', {'oracle_text': 'Each land card in your hand has cycling {R}. ({R}, Discard that card: Draw a card.)'}),
+            (False, 'the back face', {'layout': 'transform', 'type_line': 'Creature — Human // Land', 'oracle_text': 'Flying\n\n{T}: Add {G}.'}),
+        ):
+            with self.subTest(name):
+                self.assertEqual(has_activated_ability(Card(**{'type_line': 'Creature — Human', **fields})), active)

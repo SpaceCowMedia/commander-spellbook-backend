@@ -122,6 +122,24 @@ class TestDeckSerializer(TestCase):
         '''.replace('        ', ''))
         self.common_assertions(serializer)
 
+    def test_companion_section_belongs_to_the_main_deck(self):
+        for header in ('Companion', '// Companion'):
+            with self.subTest(header=header):
+                serializer = DeckSerializer(data=f'''
+                Commander
+                1 Kenrith, the Returned King
+
+                {header}
+                1 Zirda, the Dawnwaker
+
+                Deck
+                10 Plains
+                ''')
+                self.assertTrue(serializer.is_valid(), serializer.errors)
+                deck: Deck = serializer.save()  # type: ignore
+                self.assertEqual([card.card for card in deck.commanders], ['Kenrith, the Returned King'])
+                self.assertEqual([card.card for card in deck.main], ['Zirda, the Dawnwaker', 'Plains'])
+
     def test_pathological_line(self):
         start = time.perf_counter()
         serializer = DeckSerializer(data='Nissa ' + '[a] a ' * 20000 + '!')

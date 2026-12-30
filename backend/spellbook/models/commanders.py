@@ -5,10 +5,11 @@ from typing import Callable, Collection, Iterable, Mapping, Sequence
 from django.db.models import Q
 from constants import COLORS
 from .card import Card
-from .utils import CardType
+from .utils import CardSupertype, CardType, MANA_SEARCH_PATTERN
 
 
 CardPredicate = Callable[[Card], bool]
+DeckRestriction = Callable[[Mapping[Card, int]], bool]
 
 RULEBREAKER_KEYWORD = 'Rulebreaker'
 
@@ -29,7 +30,26 @@ def always(card: Card) -> bool:
     return True
 
 
-basic_land = of_types('Basic', CardType.LAND)
+def each(predicate: CardPredicate) -> DeckRestriction:
+    return lambda cards: all(predicate(card) for card in cards)
+
+
+def text_in_deck(card: Card, text: str, separator: str) -> str:
+    '''The part of a text joining the faces of a card that the card has in a deck: its front face, or both halves of a split card.'''
+    return text if card.layout == 'split' else text.split(separator)[0]
+
+
+def has_activated_ability(card: Card) -> bool:
+    '''Whether the card has an activated ability itself, rather than giving one in quotes or explaining one in a reminder text.'''
+    return not {'Forest', 'Island', 'Mountain', 'Plains', 'Swamp'}.isdisjoint(front_types(card)) or re.search(
+        r':|^(?:Aura swap|(?:Basic )?\w*cycling|(?:Commander )?ninjutsu|Craft|Crew|Embalm|Encore|Equip|Eternalize|Fortify|Level up|Outlast|Reconfigure|Reinforce|Saddle|Scavenge|Station|Transfigure|Transmute|Unearth)\b',
+        re.sub(r'"[^"]*"|\([^)]*\)', '', text_in_deck(card, card.oracle_text, '\n\n')),
+        re.IGNORECASE | re.MULTILINE,
+    ) is not None
+
+
+land = of_types(CardType.LAND)
+basic_land = of_types(CardSupertype.BASIC, CardType.LAND)
 
 
 @dataclass(frozen=True)
@@ -41,12 +61,12 @@ class CommanderRule:
 
 
 RULEBREAKERS = {
-    'Grizzlegom, Hurloon Hero': CommanderRule(exempts=of_types(CardType.LAND)),
+    'Grizzlegom, Hurloon Hero': CommanderRule(exempts=land),
     'Maular, the Next Evolution': CommanderRule(exempts=any_of(basic_land, lambda card: CardType.CREATURE in front_types(card) and card.mana_value >= 7)),
     'Seluma, Light of Aysen': CommanderRule(exempts=any_of(basic_land, of_types('Angel'))),
     'The Everforger': CommanderRule(exempts=any_of(basic_land, of_types(CardType.ARTIFACT, CardType.CREATURE), of_types('Equipment'))),
     'The Unluckiest Planeswalker': CommanderRule(exempts=any_of(basic_land, of_types('Aura'))),
-    'Tolabow, Loch Rascal': CommanderRule(exempts=basic_land, extra_color_for=any_of(of_types(CardType.INSTANT), of_types(CardType.SORCERY))),
+    'Tolabow, Loch Rascal': CommanderRule(exempts=basic_land, extra_color_for=lambda card: not card.is_permanent),
     'Valko Indorian': CommanderRule(exempts=any_of(basic_land, of_types('Phyrexian'))),
     'Whtz, the Bibliophile': CommanderRule(),
 }
@@ -57,6 +77,19 @@ RULES = {
     CHOSEN_COLOR: CommanderRule(extra_color_for=always),
     UNKNOWN_RULEBREAKER: CommanderRule(exempts=always),
     **RULEBREAKERS,
+}
+COMPANIONS: dict[str, DeckRestriction] = {
+    'Gyruda, Doom of Depths': each(lambda card: card.mana_value % 2 == 0),
+    # the generic mana of the halves of a split card adds up to a single symbol
+    'Jegantha, the Wellspring': each(lambda card: len(symbols := [symbol for symbol in MANA_SEARCH_PATTERN.findall(text_in_deck(card, card.mana_cost, ' // ')) if not symbol.isdigit()]) == len(set(symbols))),
+    'Kaheera, the Orphanguard': each(lambda card: CardType.CREATURE not in front_types(card) or 'Changeling' in card.keywords or not {'Beast', 'Cat', 'Dinosaur', 'Elemental', 'Nightmare'}.isdisjoint(front_types(card))),
+    'Keruga, the Macrosage': each(any_of(land, lambda card: card.mana_value >= 3)),
+    'Lurrus of the Dream-Den': each(lambda card: not card.is_permanent or card.mana_value <= 2),
+    'Lutri, the Spellchaser': lambda cards: all(quantity == 1 or land(card) for card, quantity in cards.items()),
+    'Obosh, the Preypiercer': each(any_of(land, lambda card: card.mana_value % 2 == 1)),
+    'Umori, the Collector': lambda cards: bool(set(CardType).intersection(*(text_in_deck(card, card.type_line, ' // ').split() for card in cards if not land(card)))),
+    'Yorion, Sky Nomad': lambda cards: False,
+    'Zirda, the Dawnwaker': each(lambda card: not card.is_permanent or has_activated_ability(card)),
 }
 
 
@@ -89,7 +122,7 @@ class Commander:
             pairs_as.add('background')
         if re.search(r"^Doctor's companion\b", text, re.MULTILINE):
             pairs_with.add('doctor')
-        if CardType.LEGENDARY in types and CardType.CREATURE in types and '—' in types and types[types.index('—') + 1:] == ['TimeLord', 'Doctor']:
+        if CardSupertype.LEGENDARY in types and CardType.CREATURE in types and '—' in types and types[types.index('—') + 1:] == ['TimeLord', 'Doctor']:
             pairs_as.add('doctor')
         if card.name in RULEBREAKERS:
             rule = card.name
@@ -125,6 +158,18 @@ def leads(commanders: Sequence[Commander], cards: Iterable[Card]) -> bool:
         all(missing <= {color for color, applies in zip(chosen, choices) if applies(card)} for card, missing in lacking)
         for chosen in product(COLORS, repeat=len(choices))
     )
+
+
+def companions_of(cards: Mapping[Card, int], commanders: Collection[Card] | None) -> set[Card]:
+    '''The cards able to start outside the game as the companion of a deck holding all the others, out of the quantity of each.
+    The commanders have to hold its colors, unless they are unknown.'''
+    return {
+        card
+        for card in cards
+        if card.name in COMPANIONS
+        if commanders is None or card not in commanders and leads([Commander.of(commander) for commander in commanders], [card])
+        if COMPANIONS[card.name]({other: quantity for other, quantity in cards.items() if other != card})
+    }
 
 
 class CommanderPool:

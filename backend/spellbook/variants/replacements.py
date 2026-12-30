@@ -7,7 +7,7 @@ from django.db.models import Model
 from .variant_data import Data
 from .variant_set import cardid, templateid
 from .combo_graph import FeatureWithAttributes, comboid, featureid
-from spellbook.models import Card, CardInVariant, CardType, Combo, FeatureNeededInCombo, FeatureOfCard, FeatureProducedInCombo, Ingredient, Template, TemplateInVariant, ZoneLocation, join_with_conjunction, merge_mana_costs
+from spellbook.models import Card, CardInVariant, Combo, FeatureNeededInCombo, FeatureOfCard, FeatureProducedInCombo, Ingredient, Template, TemplateInVariant, ZoneLocation, join_with_conjunction, merge_mana_costs
 from spellbook.models.utils import MANA_COST_PATTERN, MANA_SEARCH_PATTERN
 from spellbook.models.references import CARD_STATE_KEYS, DEFAULT_KEY, FEATURE_REFERENCE_PATTERN, LINE_REFERENCE_PATTERN, TEXT_KEYS, expand_aliases, key_of, referenced_line
 
@@ -688,9 +688,7 @@ def merge_zone_locations(rows: Sequence[Ingredient]) -> str:
 
 
 def get_default_zone_location_for_card(card: Card) -> ZoneLocation:
-    if card.is_of_type(CardType.INSTANT) or card.is_of_type(CardType.SORCERY):
-        return ZoneLocation.HAND
-    return ZoneLocation.BATTLEFIELD
+    return ZoneLocation.BATTLEFIELD if card.is_permanent else ZoneLocation.HAND
 
 
 def default_zone_locations(data: Data, ingredient: CardInVariant | TemplateInVariant) -> str:

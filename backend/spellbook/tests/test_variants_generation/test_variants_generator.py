@@ -79,6 +79,14 @@ class VariantsGeneratorTests(SpellbookTestCaseWithSeeding):
         )
         self.assertEqual(features, FrozenMultiset({self.f2_id: 2, self.f3_id: 5}))
 
+    def test_default_zone_location_for_a_card_with_more_faces_follows_the_front_one(self):
+        for type_line, location in (
+            ('Creature — Giant // Instant — Adventure', ZoneLocation.BATTLEFIELD),
+            ('Sorcery // Land', ZoneLocation.HAND),
+        ):
+            with self.subTest(type_line=type_line):
+                self.assertEqual(get_default_zone_location_for_card(Card(type_line=type_line)), location)
+
     def test_default_zone_location_for_card(self):
         for card in Card.objects.all():
             location = get_default_zone_location_for_card(card)

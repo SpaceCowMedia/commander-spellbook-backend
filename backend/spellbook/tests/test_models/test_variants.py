@@ -187,7 +187,7 @@ class EstimateBracketTests(TestCase):
         return variant, recipe
 
     def _card(self, pk: int, **fields) -> Card:
-        return Card.objects.create(pk=pk, name=f'Card {pk}', mana_value=1, **{'oracle_text': '', 'type_line': 'Creature', 'legal_commander': True} | fields)
+        return Card.objects.create(pk=pk, **{'name': f'Card {pk}', 'mana_value': 1, 'oracle_text': '', 'type_line': 'Creature', 'legal_commander': True} | fields)
 
     def _rules(self, result) -> list[str]:
         return [reason.rule for reason in result.reasons]
@@ -392,6 +392,26 @@ class EstimateBracketTests(TestCase):
         variant, recipe = self._make_recipe(cards=[(blue, 1, False), (colorless, 1, False), (green_partner, 1, False)])
         result = estimate_bracket(cards={blue: 1, colorless: 1, green_partner: 1}, commanders=None, included_variants=[(variant, recipe)])
         self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER])
+
+    def test_a_companion_counts_as_a_commander_when_the_other_cards_meet_its_restriction(self):
+        obosh = self._card(1, name='Obosh, the Preypiercer', type_line='Legendary Creature — Hellion Horror', identity='BR', mana_value=5)
+        blue, green = self._card(2, identity='U'), self._card(3, identity='G')
+        even = self._card(4, mana_value=2)
+        commander = self._card(5, type_line='Legendary Creature — Human', identity='WUBRG')
+        off_color_commander = self._card(6, type_line='Legendary Creature — Human', identity='GU')
+        for name, combo, others, commanders, rules in (
+            ('unknown commanders', [obosh, blue, green], [], None, [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER]),
+            ('unknown commanders and a combo card breaking the restriction', [obosh, blue, even], [], None, []),
+            ('unknown commanders and another card breaking the restriction', [obosh, blue, green], [even], None, []),
+            ('a commander', [obosh, blue, green], [], {commander}, [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER]),
+            ('a commander and another card breaking the restriction', [obosh, blue, green], [even], {commander}, []),
+            ('a commander lacking the colors of the companion', [obosh, blue, green], [], {off_color_commander}, []),
+            ('no commanders', [obosh, blue, green], [], set(), []),
+        ):
+            with self.subTest(name):
+                variant, recipe = self._make_recipe(cards=[(card, 1, False) for card in combo])
+                result = estimate_bracket(cards=dict.fromkeys([*combo, *others, *(commanders or ())], 1), commanders=commanders, included_variants=[(variant, recipe)])
+                self.assertEqual(self._rules(result), rules)
 
     def test_a_template_in_the_command_zone_has_to_stand_for_a_commander_leading_the_other_cards(self):
         blue = self._card(1, identity='U')

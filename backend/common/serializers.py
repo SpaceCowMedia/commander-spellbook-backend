@@ -66,7 +66,7 @@ class DeckSerializer(serializers.Serializer):
                     current_set = dict()  # ignore about section
                 elif line_lower.startswith('// command') or line_lower in ('commanders', 'commander', 'command', 'command zone'):
                     current_set = commanders
-                elif line_lower.startswith('//') or line_lower in ('main', 'deck', 'mainboard'):
+                elif line_lower.startswith('//') or line_lower in ('main', 'deck', 'mainboard', 'companion'):
                     current_set = main
                 elif regex_match := DECKLIST_LINE_PARSER.fullmatch(line):
                     tags = (t for tag in f'{regex_match.group('tags_1') or ''},{regex_match.group('tags_2') or ''},{regex_match.group('tags_3') or ''}'.lower().split(',') if (t := tag.strip()))

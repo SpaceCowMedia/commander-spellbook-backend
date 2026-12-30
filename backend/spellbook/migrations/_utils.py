@@ -8,7 +8,7 @@ from django.db import OperationalError, migrations, transaction
 from django.db.models import Count, F, Q
 from spellbook.models.ingredient import Ingredient
 from spellbook.models.recipe import Recipe
-from spellbook.models.utils import CardType, DEFAULT_BATCH_SIZE, strip_accents
+from spellbook.models.utils import CardSupertype, CardType, DEFAULT_BATCH_SIZE, strip_accents
 
 FACE_SEPARATOR = ' // '
 LOCK_TIMEOUT = '2s'
@@ -102,7 +102,7 @@ def face_name_candidates(name: str, type_line: str) -> dict[str, set[int]]:
     for face, face_name in enumerate(name.split(FACE_SEPARATOR), start=1):
         face_types = set(card_types[face - 1]) if face <= len(card_types) else set()
         candidates[face_name].add(face)
-        if ',' in face_name and face_types.issuperset({CardType.LEGENDARY, CardType.CREATURE}):
+        if ',' in face_name and face_types.issuperset({CardSupertype.LEGENDARY, CardType.CREATURE}):
             candidates[face_name.split(',', 1)[0]].add(face)
     return candidates
 

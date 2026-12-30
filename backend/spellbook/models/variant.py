@@ -770,12 +770,13 @@ def estimate_bracket(cards: dict[Card, int], commanders: set[Card] | None, inclu
         arguably_two_card = sure_cards <= 2 and sure_cards + arguable_cards <= 3
         rules: list[BracketRule] = []
         if borderline_relevant and arguably_two_card:
-            if library_cards and not (sure_cards + library_cards <= 2 and sure_cards + library_cards + arguable_cards <= 3):
+            if sure_cards + commander_cards > 2:
+                rules.append(BracketRule.THREE_CARD_COMBO_WITH_COMMANDER)
+            # two cards are enough with any number of others in the library
+            elif library_cards and not (sure_cards + library_cards <= 2 and sure_cards + library_cards + arguable_cards <= 3):
                 rules.append(BracketRule.THREE_CARD_COMBO_WITH_LIBRARY_CARD)
             elif relevant and definitely_two_card:
                 rules.append(BracketRule.TWO_CARD_COMBO)
-            elif sure_cards + commander_cards > 2:
-                rules.append(BracketRule.THREE_CARD_COMBO_WITH_COMMANDER)
             else:
                 rules.append(BracketRule.CONTEXTUAL_TWO_CARD_COMBO)
         if relevant and not variant.notable_prerequisites and not board_pieces:

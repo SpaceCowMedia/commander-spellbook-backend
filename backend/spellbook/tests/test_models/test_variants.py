@@ -429,6 +429,22 @@ class EstimateBracketTests(TestCase):
         result = estimate_bracket(cards={one: 1, two: 1, three: 1}, commanders=None, included_variants=[(variant, recipe)])
         self.assertEqual(self._rules(result), [BracketRule.THREE_CARD_COMBO_WITH_LIBRARY_CARD, BracketRule.WIN_FROM_ONE_PERMANENT])
 
+    def test_any_number_of_library_cards_comes_with_two_cards_but_not_with_a_commander_too(self):
+        one, two, legend = self._card(1), self._card(2), self._card(3, type_line='Legendary Creature — Elf')
+        library = [self._card(i) for i in range(4, 7)]
+        for name, others, rule in (
+            ('two cards', [one, two], BracketRule.THREE_CARD_COMBO_WITH_LIBRARY_CARD),
+            ('two cards and a possible commander', [one, two, legend], BracketRule.THREE_CARD_COMBO_WITH_COMMANDER),
+        ):
+            for count in range(1, len(library) + 1):
+                with self.subTest(name, library_cards=count):
+                    cards = [*others, *library[:count]]
+                    variant, recipe = self._make_recipe(cards=[(card, 1, False) for card in cards])
+                    for card_in_variant, _ in recipe.cards[len(others):]:
+                        card_in_variant.zone_locations = ZoneLocation.LIBRARY
+                    result = estimate_bracket(cards=dict.fromkeys(cards, 1), commanders=None, included_variants=[(variant, recipe)])
+                    self.assertEqual(self._rules(result), [rule])
+
     def test_verdicts_take_the_worst_of_their_reasons(self):
         one, two = self._card(1), self._card(2)
         game_changer = self._card(3, game_changer=True, game_changer_categories=['disruption'])

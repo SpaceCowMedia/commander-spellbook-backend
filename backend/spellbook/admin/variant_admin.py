@@ -11,7 +11,7 @@ from django.contrib.admin import action
 from django.forms import Textarea
 from django.utils import timezone
 from django.tasks import TaskResult
-from spellbook.models import Variant, CardInVariant, TemplateInVariant, DEFAULT_BATCH_SIZE, recompute_counts
+from spellbook.models import Variant, CardInVariant, TemplateInVariant, DEFAULT_BATCH_SIZE, recompute_counts, refresh_contained_reasons
 from spellbook.transformers.variants_query_transformer import variants_query_parser
 from spellbook.serializers import VariantSerializer
 from spellbook.tasks import export_variants_task, notify_task, generate_variants_task
@@ -21,7 +21,8 @@ from .ingredient_admin import IngredientAdmin
 
 
 class CardInVariantAdminInline(IngredientAdmin):
-    readonly_fields = ['card_name', 'must_be_commander']
+    # generation reads the quantity and the commanders from the combos again every time
+    readonly_fields = ['card_name', 'quantity', 'must_be_commander']
     fields = ['card_name', IngredientAdmin.fields[0], 'used_face', *IngredientAdmin.fields[1:]]  # pyright: ignore[reportGeneralTypeIssues]
     model = CardInVariant
     verbose_name = 'Card'
@@ -41,7 +42,7 @@ class CardInVariantAdminInline(IngredientAdmin):
 
 
 class TemplateInVariantAdminInline(IngredientAdmin):
-    readonly_fields = ['template', 'must_be_commander']
+    readonly_fields = ['template', 'quantity', 'must_be_commander']
     fields = ['template', *IngredientAdmin.fields]
     model = TemplateInVariant
     verbose_name = 'Template'
@@ -80,14 +81,16 @@ def set_status(request, queryset, status: Variant.Status):
         variants = list(VariantSerializer.prefetch_related(locked))
         unpublished = [variant for variant in variants if not variant.published]
         published = [variant for variant in variants if variant.published]
-        # Only the variants crossing the public boundary move any count, their own and their siblings'
-        recount = [variant.pk for variant in variants if (variant.status in Variant.public_statuses()) != publish]
+        # Only the variants crossing the public boundary move any count, their own and their siblings', or the bracket of the variants containing them
+        crossing = [variant.pk for variant in variants if (variant.status in Variant.public_statuses()) != publish]
         for variant in variants:
             variant.published = variant.published or publish
             variant.status = status
             variant.updated = now
         Variant.objects.bulk_serialize(variants, fields=['status', 'published', 'updated'], serializer=VariantSerializer, batch_size=DEFAULT_BATCH_SIZE)
-        recompute_counts(variant_ids=recount)
+        recompute_counts(variant_ids=crossing)
+    # outside the transaction, since writing other variants while holding the locks above could deadlock two editors
+    refresh_contained_reasons(crossing, containing=True)
     plural = 's' if len(variants) > 1 else ''
     messages.success(request, f'{len(variants)} variant{plural} marked as {status.label}.')
     if publish:
@@ -269,6 +272,7 @@ class VariantAdmin(SpellbookModelAdmin):
                         event='variant_published',
                         identifiers=[str(variant.pk)],
                     )
+        variant.update_variant()
         # Feature: update serialized JSON when variant is edited
         # effectively resulting in a real time update of the variant
         variant.update_serialized(VariantSerializer)

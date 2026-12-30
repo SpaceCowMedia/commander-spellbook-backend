@@ -8,7 +8,7 @@ from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
 from spellbook.admin import variant_admin
-from spellbook.models import Card, CardInVariant, Variant, variant_counts
+from spellbook.models import Card, CardInVariant, Feature, TemplateInVariant, Variant, variant_counts
 from ..testing import SpellbookTestCaseWithSeeding
 
 
@@ -86,6 +86,51 @@ class VariantAdminTests(SpellbookTestCaseWithSeeding):
         response = self.client.post(reverse('admin:spellbook_variant_generate'), data={'full': 'on'})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Variant.objects.count(), self.expected_variant_count)
+
+
+class VariantAdminBracketTests(SpellbookTestCaseWithSeeding):
+    def setUp(self):
+        super().setUp()
+        Feature.objects.filter(name='FB').update(status=Feature.Status.STANDALONE)
+        self.generate_and_publish_variants()
+        self.client.force_login(self.admin)
+        self.part = f'{self.c1_id}-{self.c8_id}'
+        self.whole = f'{self.part}--{self.t1_id}'
+
+    def edit(self, variant_id: str, **fields: str):
+        url = reverse('admin:spellbook_variant_change', args=[variant_id])
+        context = self.client.get(url).context
+        formsets = [inline.formset for inline in context['inline_admin_formsets']]
+        forms = [context['adminform'].form, *(form for formset in formsets for form in (formset.management_form, *formset.forms))]
+        data = {field.html_name: field.value() for form in forms for field in form if field.value() is not None}
+        self.assertEqual(self.client.post(url, data | fields).status_code, 302)
+
+    def assertBrackets(self, part: int, whole: int):
+        self.assertEqual(
+            dict(Variant.objects.filter(pk__in=[self.part, self.whole]).values_list('pk', 'bracket')),
+            {self.part: part, self.whole: whole},
+        )
+        self.assertEqual(Variant.objects.defer(None).get(pk=self.part).serialized['bracket'], part)
+
+    def test_editing_the_notable_prerequisites_updates_the_bracket_of_the_variant_and_of_those_containing_it(self):
+        self.assertBrackets(part=3, whole=3)
+        self.edit(self.part, notable_prerequisites='')
+        self.assertBrackets(part=4, whole=4)
+        self.edit(self.part, notable_prerequisites='Some requisites.')
+        self.assertBrackets(part=3, whole=3)
+
+    def test_the_status_action_updates_the_bracket_of_the_variants_containing_the_selected_ones(self):
+        self.edit(self.part, notable_prerequisites='')
+        for action, whole in (('set_draft', 3), ('set_ok', 4)):
+            with self.subTest(action=action):
+                self.client.post(reverse('admin:spellbook_variant_changelist'), data={'action': action, ACTION_CHECKBOX_NAME: [self.part]})
+                self.assertBrackets(part=4, whole=whole)
+
+    def test_a_posted_quantity_is_ignored(self):
+        self.edit(self.whole, **{'cardinvariant_set-0-quantity': '2', 'templateinvariant_set-0-quantity': '2'})
+        for model in (CardInVariant, TemplateInVariant):
+            with self.subTest(model=model.__name__):
+                self.assertEqual(set(model.objects.filter(variant=self.whole).values_list('quantity', flat=True)), {1})
 
 
 class RecordingTransactions:

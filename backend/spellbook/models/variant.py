@@ -313,8 +313,7 @@ class Variant(Recipe, Playable, Explanation, PreSaveSerializedModelMixin, Scryfa
             commander_pool=commanders,
         )
         # the reasons of the variants it contains stay until refresh_contained_reasons looks them up again
-        self.bracket_reasons = merged_reasons([reason.stored() for reason in estimate.reasons], stored_parts(self.pk, self.bracket_reasons))
-        self.bracket = bracket_of(self.bracket_reasons)
+        self.bracket_reasons, self.bracket = merged_bracket([reason.stored() for reason in estimate.reasons], stored_parts(self.pk, self.bracket_reasons))
         new_values = {field: getattr(self, field) for field in self.computed_fields()}
         return previous_values != new_values
 
@@ -458,14 +457,18 @@ def update_variant_on_ingredient(sender, instance: CardInVariant | TemplateInVar
     variant = instance.variant
     if variant.update_variant():
         variant.save(update_fields=Variant.computed_fields())
-    refresh_contained_reasons([variant.pk], containing=True)
 
 
-@receiver(post_save, sender=Variant, dispatch_uid='update_containing_variants_on_status')
-def update_containing_variants_on_status(sender, instance: Variant, created, raw=False, **kwargs):
-    # only a public variant counts in the variants containing it
-    if not raw and not created and instance.changed_since_loaded('status'):
+@receiver(post_save, sender=Variant, dispatch_uid='update_containing_variants')
+def update_containing_variants(sender, instance: Variant, created, raw=False, **kwargs):
+    if raw or created:
+        return
+    # the variants containing it merge its combo reasons while it is public, and its name lists the pieces telling which ones those are
+    if instance.changed_since_loaded('status') or instance.changed_since_loaded('name') or \
+            combo_reasons(instance.pk, instance.bracket_reasons) != combo_reasons(instance.pk, instance.loaded_value('bracket_reasons', [])):  # type: ignore[arg-type]
         refresh_contained_reasons([instance.pk], containing=True)
+        # other pieces contain other variants, which a later save of this instance would otherwise forget
+        instance.refresh_from_db(fields=['bracket', 'bracket_reasons'])
 
 
 @receiver(pre_delete, sender=Combo, dispatch_uid='combo_deleted')
@@ -643,20 +646,17 @@ def stored_parts(variant_id: str, reasons: list[dict]) -> list[tuple[str, list[d
     return list(parts.items())
 
 
-def merged_reasons(own: list[dict], parts: Iterable[tuple[str, list[dict]]]) -> list[dict]:
+def merged_bracket(own: list[dict], parts: Iterable[tuple[str, list[dict]]]) -> tuple[list[dict], int | None]:
     '''A variant's own reasons with the combo reasons of the variants it contains, one for each rule naming every
-    combo that triggers it, as the bracket estimate of a deck holding its cards reads. The card reasons of a
-    contained variant add nothing, since its cards are the variant's too.'''
+    combo that triggers it, as the bracket estimate of a deck holding its cards reads, and the lowest bracket they
+    leave open. The card reasons of a contained variant add nothing, since its cards are the variant's too.'''
     by_rule = {reason['rule']: {**reason, 'variants': list(reason['variants'])} for reason in own}
     for part_id, reasons in parts:
         for reason in reasons:
             if part_id in reason['variants']:
                 by_rule.setdefault(reason['rule'], {**reason, 'cards': [], 'variants': []})['variants'].append(part_id)
-    return [{**reason, 'variants': sorted(reason['variants'])} for _, reason in sorted(by_rule.items())]
-
-
-def bracket_of(reasons: list[dict]) -> int | None:
-    return lowest_open_bracket(bracket_verdicts((reason['not_allowed'], reason['judgement_call']) for reason in reasons))
+    reasons = [{**reason, 'variants': sorted(reason['variants'])} for _, reason in sorted(by_rule.items())]
+    return reasons, lowest_open_bracket(bracket_verdicts((reason['not_allowed'], reason['judgement_call']) for reason in reasons))
 
 
 def refresh_contained_reasons(variant_ids: Collection[str] | None = None, containing: bool = False) -> int:
@@ -673,9 +673,13 @@ def refresh_contained_reasons(variant_ids: Collection[str] | None = None, contai
         pieces = load_pieces(variant_id__in=targets)
         if containing:
             generators = VariantOfCombo.objects.filter(variant_id__in=targets).values('combo_id')
-            candidates = set(VariantIncludesCombo.objects.filter(combo_id__in=generators).order_by().values_list('variant_id', flat=True)) - targets
-            pieces |= load_pieces(variant_id__in=candidates)
-            targets |= {candidate for candidate in candidates if candidate in pieces and any(pieces[target] < pieces[candidate] for target in variant_ids if target in pieces)}
+            candidates = load_pieces(variant_id__in=set(VariantIncludesCombo.objects.filter(combo_id__in=generators).order_by().values_list('variant_id', flat=True)) - targets)
+            # a variant made of the pieces of another holds the first of them too, which spares comparing every pair
+            by_first_piece = dict[Piece, list[Pieces]]()
+            for items in pieces.values():
+                by_first_piece.setdefault(min(items), []).append(items)
+            targets |= {candidate for candidate, items in candidates.items() if any(part < items for piece in items for part in by_first_piece.get(piece, ()))}
+            pieces |= candidates
         included = VariantIncludesCombo.objects.filter(variant_id__in=targets).values('combo_id')
         parts = set(VariantOfCombo.objects.filter(combo_id__in=included).order_by().values_list('variant_id', flat=True))
         pieces |= load_pieces(variant_id__in=parts - pieces.keys())
@@ -685,19 +689,18 @@ def refresh_contained_reasons(variant_ids: Collection[str] | None = None, contai
     for variant_id, items in pieces.items():
         if variant_id in rows and rows[variant_id][0] in public_statuses:
             by_pieces.setdefault(items, []).append(variant_id)
-    changed = dict[str, list[dict]]()
+    changed = dict[str, tuple[list[dict], int | None]]()
     for target in targets:
         if target not in rows or target not in pieces:
             continue
         _, bracket, reasons = rows[target]
-        merged = merged_reasons(own_reasons(target, reasons), ((part, rows[part][2]) for part in parts_of(pieces[target], by_pieces)))
-        if merged != reasons or bracket_of(merged) != bracket:
+        merged = merged_bracket(own_reasons(target, reasons), ((part, rows[part][2]) for part in parts_of(pieces[target], by_pieces)))
+        if merged != (reasons, bracket):
             changed[target] = merged
     variants = list(Variant.objects.filter(pk__in=changed.keys()).order_by().only('bracket', 'bracket_reasons'))
     for variant in variants:
-        variant.bracket_reasons = changed[variant.pk]
-        variant.bracket = bracket_of(variant.bracket_reasons)
-    Variant.objects.bulk_update(variants, fields=['bracket', 'bracket_reasons'], batch_size=DEFAULT_BATCH_SIZE)
+        variant.bracket_reasons, variant.bracket = changed[variant.pk]
+    Variant.objects.bulk_update(variants, fields=['bracket', 'bracket_reasons'], skip_pre_save=True, batch_size=DEFAULT_BATCH_SIZE)
     return len(variants)
 
 

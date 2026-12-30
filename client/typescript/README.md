@@ -191,8 +191,8 @@ response, headers included, and a `value()` method that reads the model.
   the same shape as the `/variants/` results. Read it with `VariantFromJSON`.
 - You may use the [combo data](https://commanderspellbook.com/terms/#combo-data) and the
   [results of the tools](https://commanderspellbook.com/terms/#tool-results), `FindMyCombosApi` and
-  `EstimateBracketApi`, in free and paid products alike. Each has its own conditions in the Terms of Use, and both
-  require crediting Commander Spellbook.
+  `EstimateBracketApi`, in free and paid products alike. Each has its own conditions in the
+  [Terms of Use](https://commanderspellbook.com/terms/), and both require crediting Commander Spellbook.
 
 ## Versions
 

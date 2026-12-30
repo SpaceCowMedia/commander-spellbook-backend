@@ -12,6 +12,7 @@ class SchemaTestCase(SimpleTestCase):
         text = response.content.decode()
         self.assertIn('openapi: 3', text)
         self.assertIn(BULK_VARIANTS_GZIP_URL, text)
+        self.assertIn(f'termsOfService: {TERMS_URL}', text)
         self.assertIn(f'{TERMS_URL}#combo-data', text)
         self.assertIn(f'{TERMS_URL}#tool-results', text)
 

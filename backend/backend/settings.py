@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 from datetime import timedelta
 from typing import Any
-from constants import SORTED_COLORS, VERSION
+from constants import SORTED_COLORS, TERMS_URL, VERSION
 from api_docs import API_DESCRIPTION
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -255,6 +255,7 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Commander Spellbook API',
     'DESCRIPTION': API_DESCRIPTION,
+    'TOS': TERMS_URL,
     'VERSION': VERSION,
     'SCHEMA_PATH_PREFIX': '',
     'SERVE_INCLUDE_SCHEMA': False,

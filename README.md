@@ -57,4 +57,4 @@ The code in this repository is licensed under the [MIT License](LICENSE).
 
 The license does not cover the [combo data](https://commanderspellbook.com/terms/#combo-data) and the
 [results of the tools](https://commanderspellbook.com/terms/#tool-results) that the API serves: you may use them, in
-paid products too, under the conditions of the Terms of Use.
+paid products too, under the conditions of the [Terms of Use](https://commanderspellbook.com/terms/).

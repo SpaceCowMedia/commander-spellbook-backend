@@ -402,7 +402,6 @@ class EstimateBracketTests(TestCase):
         for name, combo, others, commanders, rules in (
             ('unknown commanders', [obosh, blue, green], [], None, [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER]),
             ('unknown commanders and a combo card breaking the restriction', [obosh, blue, even], [], None, []),
-            ('unknown commanders and another card breaking the restriction', [obosh, blue, green], [even], None, []),
             ('a commander', [obosh, blue, green], [], {commander}, [BracketRule.THREE_CARD_COMBO_WITH_COMMANDER]),
             ('a commander and another card breaking the restriction', [obosh, blue, green], [even], {commander}, []),
             ('a commander lacking the colors of the companion', [obosh, blue, green], [], {off_color_commander}, []),

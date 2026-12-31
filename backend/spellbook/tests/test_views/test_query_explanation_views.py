@@ -209,3 +209,9 @@ class QueryExplanationViewTests(SpellbookTestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         result = json.loads(response.content, object_hook=json_to_python_lambda)
         self.assertEqual(result.q, ['Invalid search query: something is missing after character 8.'])
+
+    def test_explain_query_form_in_browsable_api(self):
+        response = self.client.get(reverse('explain-query'), {'q': 'ci:temur'}, headers={'accept': 'text/html'}, follow=True)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.get('Content-Type'), 'text/html; charset=utf-8')
+        self.assertIn('name="q" value="ci:temur"', response.content.decode())

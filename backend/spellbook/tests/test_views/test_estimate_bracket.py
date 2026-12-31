@@ -7,7 +7,6 @@ from django.urls import reverse
 from rest_framework import status
 from common.inspection import json_to_python_lambda
 from spellbook.models import Card, Template, Variant, CardInVariant, Feature, id_from_cards_and_templates_ids
-from spellbook.views.estimate_bracket import UnknownCommandersFilter
 from ..testing import SpellbookTestCaseWithSeeding
 
 
@@ -115,7 +114,7 @@ class EstimateBracketViewTests(SpellbookTestCaseWithSeeding):
                 self._check_result(result, legal_cards, set())
 
 
-class EstimateBracketUnknownCommandersViewTests(SpellbookTestCaseWithSeeding):
+class EstimateBracketCommandersViewTests(SpellbookTestCaseWithSeeding):
     deck_cards = ['A A', 'B B', 'C C']
     commander_card = 'C C'
     variant_id: str
@@ -132,7 +131,7 @@ class EstimateBracketUnknownCommandersViewTests(SpellbookTestCaseWithSeeding):
         Variant.objects.update(notable_prerequisites='')
         cls.bulk_serialize_variants()
 
-    def _estimate(self, content_type: str, unknown_commanders: str | None = None, commanders: Iterable[str] = ()):
+    def _estimate(self, content_type: str, commanders: Iterable[str] = ()):
         commanders = list(commanders)
         main = [card for card in self.deck_cards if card not in commanders]
         if 'json' in content_type:
@@ -144,41 +143,18 @@ class EstimateBracketUnknownCommandersViewTests(SpellbookTestCaseWithSeeding):
             data = '\n'.join(main)
             if commanders:
                 data += '\nCommanders\n' + '\n'.join(commanders)
-        query_params = {} if unknown_commanders is None else {'unknown_commanders': unknown_commanders}
-        response = self.client.post(reverse('estimate-bracket'), data, follow=True, content_type=content_type, query_params=query_params)  # type: ignore
+        response = self.client.post(reverse('estimate-bracket'), data, follow=True, content_type=content_type)  # type: ignore
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.get('Content-Type'), 'application/json')
         result = json.loads(response.content, object_hook=json_to_python_lambda)
         return [reason.rule for reason in result.reasons if self.variant_id in reason.variants]
 
-    def test_unknown_commanders_query_parameter(self):
+    def test_a_card_counts_as_a_commander_only_when_the_decklist_says_so(self):
         for content_type in ['text/plain', 'application/json']:
-            with self.subTest('omitted', content_type=content_type):
+            with self.subTest('no commanders', content_type=content_type):
                 self.assertEqual(self._estimate(content_type), [])
-            for value in ['false', 'False', 'anything else']:
-                with self.subTest('not enabled', content_type=content_type, value=value):
-                    self.assertEqual(self._estimate(content_type, unknown_commanders=value), [])
-            for value in ['true', 'True', 'TRUE']:
-                with self.subTest('enabled', content_type=content_type, value=value):
-                    self.assertEqual(self._estimate(content_type, unknown_commanders=value), ['three_card_combo_with_commander'])
-            with self.subTest('enabled with commanders in the decklist', content_type=content_type):
-                self.assertEqual(self._estimate(content_type, unknown_commanders='true', commanders=[self.commander_card]), ['three_card_combo_with_commander', 'win_from_one_permanent'])
-            with self.subTest('omitted with commanders in the decklist', content_type=content_type):
+            with self.subTest('its commander', content_type=content_type):
                 self.assertEqual(self._estimate(content_type, commanders=[self.commander_card]), ['three_card_combo_with_commander', 'win_from_one_permanent'])
-
-    def test_unknown_commanders_filter_in_browsable_api(self):
-        param = UnknownCommandersFilter.query_param
-        response = self.client.get(reverse('estimate-bracket'), headers={'accept': 'text/html'}, follow=True)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.get('Content-Type'), 'text/html; charset=utf-8')
-        content = response.content.decode()
-        self.assertIn('Unknown commanders', content)
-        self.assertIn(f'{param}=true', content)
-        self.assertIn(f'{param}=false', content)
-        self.assertNotIn('list-group-item active', content)
-        response = self.client.get(reverse('estimate-bracket'), headers={'accept': 'text/html'}, follow=True, query_params={param: 'true'})  # type: ignore
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn('list-group-item active', response.content.decode())
 
 
 class EstimateBracketMustBeCommanderViewTests(SpellbookTestCaseWithSeeding):
@@ -195,7 +171,7 @@ class EstimateBracketMustBeCommanderViewTests(SpellbookTestCaseWithSeeding):
         Variant.objects.filter(pk=cls.variant_id).update(extra_turn=True)
         cls.bulk_serialize_variants()
 
-    def _combo_ids(self, content_type: str, commanders: Iterable[str] = (), unknown_commanders: str | None = None) -> list[str]:
+    def _combo_ids(self, content_type: str, commanders: Iterable[str] = ()) -> list[str]:
         commanders = list(commanders)
         main = [card for card in self.deck_cards if card not in commanders]
         if 'json' in content_type:
@@ -207,8 +183,7 @@ class EstimateBracketMustBeCommanderViewTests(SpellbookTestCaseWithSeeding):
             data = '\n'.join(main)
             if commanders:
                 data += '\nCommanders\n' + '\n'.join(commanders)
-        query_params = {} if unknown_commanders is None else {'unknown_commanders': unknown_commanders}
-        response = self.client.post(reverse('estimate-bracket'), data, follow=True, content_type=content_type, query_params=query_params)  # type: ignore
+        response = self.client.post(reverse('estimate-bracket'), data, follow=True, content_type=content_type)  # type: ignore
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         result = json.loads(response.content, object_hook=json_to_python_lambda)
         return [variant_id for reason in result.reasons for variant_id in reason.variants]
@@ -221,8 +196,6 @@ class EstimateBracketMustBeCommanderViewTests(SpellbookTestCaseWithSeeding):
                 self.assertNotIn(self.variant_id, self._combo_ids(content_type, commanders=['A A']))
             with self.subTest('no commanders', content_type=content_type):
                 self.assertNotIn(self.variant_id, self._combo_ids(content_type))
-            with self.subTest('unknown commanders', content_type=content_type):
-                self.assertIn(self.variant_id, self._combo_ids(content_type, unknown_commanders='true'))
 
 
 class EstimateBracketCompanionViewTests(SpellbookTestCaseWithSeeding):
@@ -243,7 +216,7 @@ class EstimateBracketCompanionViewTests(SpellbookTestCaseWithSeeding):
         Card.objects.create(name='Passive', identity='C', legal_commander=True, type_line='Artifact')
         Variant.objects.update(notable_prerequisites='')
 
-    def _rules(self, *others: str, commanders: Iterable[str] = (), unknown_commanders: bool = False) -> list[str]:
+    def _rules(self, *others: str, commanders: Iterable[str] = ()) -> list[str]:
         response = self.client.post(
             reverse('estimate-bracket'),
             json.dumps({
@@ -251,7 +224,6 @@ class EstimateBracketCompanionViewTests(SpellbookTestCaseWithSeeding):
                 'commanders': [{'card': card} for card in commanders],
             }),
             content_type='application/json',
-            query_params={'unknown_commanders': str(unknown_commanders)},
         )  # type: ignore
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         result = json.loads(response.content, object_hook=json_to_python_lambda)
@@ -259,9 +231,7 @@ class EstimateBracketCompanionViewTests(SpellbookTestCaseWithSeeding):
 
     def test_the_whole_deck_has_to_meet_the_restriction_of_the_companion(self):
         self.assertIn('three_card_combo_with_commander', self._rules('Active 0', commanders=[self.commander]))
-        self.assertIn('three_card_combo_with_commander', self._rules('Active 0', unknown_commanders=True))
         self.assertEqual(self._rules('Passive', commanders=[self.commander]), [])
-        self.assertEqual(self._rules('Passive', unknown_commanders=True), [])
         self.assertEqual(self._rules('Active 0'), [])
 
     def test_the_restriction_is_checked_without_a_query_per_card(self):

@@ -5,7 +5,7 @@ from functools import reduce
 from operator import and_
 from django.core.exceptions import ValidationError
 from django.db.models import Exists, Model, OuterRef, Q
-from spellbook.models import Card, CardInVariant, FeatureProducedByVariant, TemplateInVariant, Variant, VariantAlias
+from spellbook.models import Card, CardInVariant, FeatureProducedByVariant, TemplateInVariant, Variant, VariantAlias, VariantIncludesCombo, VariantOfCombo
 
 
 _QUOTED_OR_SHORT_VALUE_REGEX = r'"(?P<long_value>(?:[^"\\]|\\")+)"|(?P<short_value>.+)'
@@ -23,6 +23,8 @@ CORRELATIONS: dict[type[Model], str] = {
     TemplateInVariant: 'variant_id',
     FeatureProducedByVariant: 'variant_id',
     VariantAlias: 'variant_id',
+    VariantIncludesCombo: 'variant_id',
+    VariantOfCombo: 'variant_id',
 }
 
 

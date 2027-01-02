@@ -14,7 +14,6 @@ async def find_my_combos_create_plain(
     group_by_combo: Optional[bool] = None,
     ordering: Optional[StrictStr] = None,
     q: Optional[StrictStr] = None,
-    variant: Optional[StrictStr] = None,
     _request_timeout: Union[
         None,
         Annotated[StrictFloat, Field(gt=0)],
@@ -36,7 +35,6 @@ async def find_my_combos_create_plain(
         offset=offset,
         ordering=ordering,
         q=q,
-        variant=variant,
         _request_auth=_request_auth,
         _content_type=_content_type or 'text/plain',
         _headers=_headers,

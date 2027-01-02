@@ -20,6 +20,7 @@ HAVE = Verb('have', 'do not have')
 PRODUCE = Verb('produce', 'do not produce')
 REQUIRE = Verb('require', 'do not require')
 COST = Verb('cost', 'do not cost')
+INCLUDE = Verb('include', 'do not include')
 BE = Verb('are', 'are not')
 
 

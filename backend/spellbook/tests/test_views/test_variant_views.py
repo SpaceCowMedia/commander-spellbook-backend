@@ -1136,6 +1136,41 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
                         for v in result.results:
                             self.variant_assertions(v)
 
+    def test_variants_list_view_query_by_variant_id(self):
+        for variant_id in Variant.objects.values_list('pk', flat=True):
+            siblings = set(self.public_variants.filter(of__variants=variant_id).values_list('pk', flat=True))
+            others = set(self.public_variants.values_list('pk', flat=True)) - siblings
+            self.assertIn(variant_id, siblings)
+            for q, expected in (
+                (f'variant:"{variant_id}"', siblings),
+                (f'variant="{variant_id}"', siblings),
+                (f'variant:{variant_id}', siblings),
+                (f'-variant:"{variant_id}"', others),
+            ):
+                if q == f'variant:{variant_id}' and variant_id.isdigit():
+                    continue
+                with self.subTest(q):
+                    self.assertSetEqual(self.query_ids(q), expected)
+        with self.subTest('no such variant'):
+            self.assertSetEqual(self.query_ids('variant:1-1-1'), set())
+
+    def test_variants_list_view_query_by_combo(self):
+        everything = {v.id: v.serialized for v in self.public_variants.all()}
+        for combo_id in [*Combo.objects.values_list('pk', flat=True), 0, 10 ** 30]:
+            for key, field in (('combo', 'includes'), ('cid', 'of')):
+                related = {pk for pk, serialized in everything.items() if combo_id in [combo['id'] for combo in serialized[field]]}
+                for q, expected in (
+                    (f'{key}:{combo_id}', related),
+                    (f'{key}={combo_id}', related),
+                    (f'-{key}:{combo_id}', everything.keys() - related),
+                ):
+                    with self.subTest(q):
+                        self.assertSetEqual(self.query_ids(q), expected)
+        for q in ('combo:1-2', 'combo:abc', 'combo:"1"', 'combo>1', 'cid:1-2', 'cid:abc', 'cid:"1"', 'cid>1'):
+            with self.subTest(f'invalid query: {q}'):
+                response = self.client.get(reverse('variants-list'), query_params={'q': q}, follow=True)  # type: ignore
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_variants_list_view_query_by_a_combination_of_terms(self):
         queries = [
             ('result=FD A result:B', self.variants_matching_any_cards(Card.objects.filter(name__icontains='A')).filter(produces__name__iexact='FD').filter(produces__name__icontains='B').values_list('id', flat=True).distinct().order_by()),
@@ -1362,6 +1397,14 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
             ('-(card:a OR card:b)', 1),
             ('-card:a -card:b', 1),
             ('ci:temur OR ci:mardu', 0),
+            ('variant:1-2 OR variant:3-4', 1),
+            ('-variant:1-2 -variant:3-4', 1),
+            ('combo:1 OR combo:2', 1),
+            ('-combo:1 -combo:2', 1),
+            ('combo:1 combo:2', 2),
+            ('combo:1 OR variant:1-2', 2),
+            ('cid:1 OR cid:2', 1),
+            ('cid:1 OR variant:1-2', 1),
             ('card:a card:b', 2),
             ('card:a OR -card:b', 2),
             ('is:commander OR card:a', 2),
@@ -1562,16 +1605,35 @@ class VariantViewsTests(SpellbookTestCaseWithSeeding):
                 with patch.object(VariantGroupedByComboFilter, 'window_size_for', lambda *_: 1):
                     self.assertEqual(paged_ids(query_params), reference)
 
-    def test_variants_list_view_variant_filter(self):
-        for variant_id in Variant.objects.values_list('pk', flat=True):
-            with self.subTest(f'combo {variant_id}'):
-                response = self.client.get(reverse('variants-list'), query_params={'variant': variant_id}, follow=True)  # type: ignore
-                self.assertEqual(response.status_code, status.HTTP_200_OK, response.content.decode())
-                self.assertEqual(response.get('Content-Type'), 'application/json')
+    def test_variants_list_view_grouping_by_combo_returns_once_a_variant_first_for_two_combos(self):
+        first = max(self.seed_popularity(), key=lambda v: v.popularity or 0)
+        other = Combo.objects.filter(variants__isnull=False).exclude(variants=first).first()
+        first.of.add(other)  # type: ignore
+        recompute_all_counts()
+        expected = {
+            max(combo.variants.all(), key=lambda v: -1 if v.popularity is None else v.popularity).pk  # type: ignore
+            for combo in Combo.objects.filter(variants__isnull=False).distinct()
+        }
+        for ordering in ('-popularity', '?'):
+            with self.subTest(f'ordering by {ordering}'):
+                query_params = {VariantGroupedByComboFilter.query_param: 'true', 'ordering': ordering, 'count': True}
+                response = self.client.get(reverse('variants-list'), query_params=query_params, follow=True)  # type: ignore
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
                 result = json.loads(response.content, object_hook=json_to_python_lambda)
-                result_id_set = {v.id for v in result.results}
-                correct_id_set = {v.id for v in Variant.objects.filter(of__variants=variant_id)}
-                self.assertSetEqual(result_id_set, correct_id_set)
+                ids = [v.id for v in result.results]
+                self.assertEqual(result.count, len(expected))
+                self.assertEqual(len(ids), len(expected))
+                if ordering == '?':
+                    self.assertEqual(len(set(ids)), len(ids))
+                else:
+                    self.assertSetEqual(set(ids), expected)
+                    self.assertEqual(ids[0], first.pk)
+
+    def test_variants_list_view_grouping_by_combo_loads_the_page_at_once(self):
+        # the combo statistics, the ids of the page and their serialized data, however many rows the page has
+        with self.assertNumQueries(3):
+            response = self.client.get('/variants/', {VariantGroupedByComboFilter.query_param: 'true'})
+        self.assertGreater(len(response.json()['results']), 3)
 
     def test_variants_list_view_documents_bulk_data(self):
         response = self.client.get(reverse('variants-list'), headers={'accept': 'text/html'}, follow=True)

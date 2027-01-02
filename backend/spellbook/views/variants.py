@@ -1,12 +1,10 @@
 from math import ceil
 from collections.abc import Callable
-from django.db.models import QuerySet, Count, F, Sum, Window
+from django.db.models import FETCH_PEERS, QuerySet, Count, F, Sum, Window
 from django.db.models.functions import FirstValue
 from django.http import HttpRequest
 from django.template import loader
 from rest_framework import viewsets, serializers, filters
-from django_filters.rest_framework import DjangoFilterBackend, FilterSet
-from django_filters.filters import CharFilter
 from drf_spectacular.utils import extend_schema, extend_schema_view, inline_serializer
 from api_docs import VARIANTS_DESCRIPTION
 from spellbook.models import Combo, Variant, PreSerializedSerializer
@@ -43,17 +41,18 @@ class VariantGroupedByComboFilter(filters.BaseFilterBackend):
         '''How many variants the window has to reach to hold the combos the page shows: one page of
         them, each taking as many variants as a combo has on average. Both aggregates read the one
         indexed column, which keeps the estimate an index only scan. None windows every variant, which
-        is what a page reaching every combo takes anyway, and what a count query takes, having to
-        reach every combo to count them.'''
+        is what a count query takes, having to reach every combo to count them, and what a page past a
+        third of the combos takes: a window that wide costs as much to rank as every variant does, and
+        coming up short would evaluate the search twice.'''
         paginator = view.paginator
         if paginator is None or paginator.get_count_query(request):
             return None
         limit = paginator.get_limit(request)
         if limit is None:
             return None
-        needed = paginator.get_offset(request) + limit
+        needed: int = paginator.get_offset(request) + limit
         combos = Combo.objects.aggregate(count=Count('variant_count'), variants=Sum('variant_count'))
-        if not combos['variants'] or needed >= combos['count']:
+        if not combos['variants'] or needed * 3 >= combos['count']:
             return None
         return ceil(needed * combos['variants'] / combos['count'])
 
@@ -75,7 +74,13 @@ class VariantGroupedByComboFilter(filters.BaseFilterBackend):
             pk=F('top_variant'),
         )
         view.widen_combo_window = None if window_size is None else lambda: self.grouped_queryset(queryset, view, None)
-        return view.queryset.filter(pk__in=first_variant_of_each_combo).order_by(*order_by)
+        if has_random_in_order_by(order_by):  # type: ignore[arg-type]
+            # a random value per row would tell apart the rows of a variant coming first for two combos
+            return view.queryset.filter(pk__in=first_variant_of_each_combo).order_by(*order_by)
+        # Selecting the variants with these ids instead can take a minute, since PostgreSQL underestimates how
+        # many they are and compares each with every variant. The serialized data, too heavy for a DISTINCT, is
+        # fetched for the whole page at once.
+        return first_variant_of_each_combo.order_by(*order_by).only('pk').distinct().fetch_mode(FETCH_PEERS)
 
     def get_schema_operation_parameters(self, view):
         return [
@@ -113,10 +118,6 @@ class EditorOrOnlyPublicVariantsFilters(filters.BaseFilterBackend):
         return queryset.filter(status__in=Variant.public_statuses())
 
 
-class VariantFilterSet(FilterSet):
-    variant = CharFilter(field_name='of__variants', label='Filters for variants of the same combos that generated the given variant id.', distinct=True)
-
-
 @extend_schema(responses={
     200: VariantSerializer,
     400: inline_serializer('VariantsQueryValidationError', {
@@ -132,11 +133,9 @@ class VariantViewSet(viewsets.ReadOnlyModelViewSet):
         EditorOrOnlyPublicVariantsFilters,
         SpellbookQueryFilter,
         OrderingFilterWithNullsLast,
-        DjangoFilterBackend,
         VariantGroupedByComboFilter,
     ]
     serializer_class = PreSerializedSerializer
-    filterset_class = VariantFilterSet
     ordering = DEFAULT_VIEW_ORDERING
     ordering_fields = [
         'popularity',

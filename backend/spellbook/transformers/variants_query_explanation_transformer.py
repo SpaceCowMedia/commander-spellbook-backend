@@ -22,6 +22,7 @@ from .variants_query_explanations.variant_legality_explanations import legality_
 from .variants_query_explanations.variant_price_explanations import price_explanation
 from .variants_query_explanations.variant_popularity_explanations import popularity_explanation
 from .variants_query_explanations.variant_salt_explanations import salt_explanation
+from .variants_query_explanations.variant_combo_explanations import combo_explanation, combo_id_explanation
 from .variants_query_explanations.bracket_explanations import bracket_explanation
 from .variants_query_explanations.base import Explanation, Junction, QueryValue, combine, sentence
 from .query_parsing import parse_query
@@ -109,6 +110,10 @@ class VariantsQueryExplanationTransformer(Transformer):
         q = QueryValue.from_string(values[0])
         return id_explanation(q)
 
+    def combo_id_search(self, values):
+        q = QueryValue.from_string(values[0])
+        return combo_id_explanation(q)
+
     def tag_search(self, values):
         q = QueryValue.from_string(values[0])
         return tag_explanation(q)
@@ -136,6 +141,10 @@ class VariantsQueryExplanationTransformer(Transformer):
     def variants_search(self, values):
         q = QueryValue.from_string(values[0])
         return variants_explanation(q)
+
+    def combo_search(self, values):
+        q = QueryValue.from_string(values[0])
+        return combo_explanation(q)
 
     def bracket_search(self, values):
         q = QueryValue.from_string(values[0])

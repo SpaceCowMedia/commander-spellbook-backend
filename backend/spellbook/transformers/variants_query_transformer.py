@@ -25,6 +25,7 @@ from .variants_query_filters.variant_legality_filters import legality_filter
 from .variants_query_filters.variant_price_filters import price_filter
 from .variants_query_filters.variant_popularity_filters import popularity_filter
 from .variants_query_filters.variant_salt_filters import salt_filter
+from .variants_query_filters.variant_combo_filters import combo_filter, combo_id_filter
 from .variants_query_filters.bracket_filters import bracket_filter
 from .variants_query_filters.base import QueryValue, VariantQuery
 from ..parsers.variants_query_grammar import VARIANTS_QUERY_GRAMMAR
@@ -108,6 +109,10 @@ class VariantsQueryTransformer(Transformer):
         q = QueryValue.from_string(values[0])
         return id_filter(q)
 
+    def combo_id_search(self, values):
+        q = QueryValue.from_string(values[0])
+        return combo_id_filter(q)
+
     def tag_search(self, values):
         q = QueryValue.from_string(values[0])
         return tag_filter(q)
@@ -135,6 +140,10 @@ class VariantsQueryTransformer(Transformer):
     def variants_search(self, values):
         q = QueryValue.from_string(values[0])
         return variants_filter(q)
+
+    def combo_search(self, values):
+        q = QueryValue.from_string(values[0])
+        return combo_filter(q)
 
     def bracket_search(self, values):
         q = QueryValue.from_string(values[0])
